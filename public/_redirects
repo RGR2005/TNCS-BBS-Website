@@ -1,0 +1,11 @@
+# Cloudflare Pages redirects for the static copy (npm run export).
+# Mirrors redirects() in next.config.ts, which only runs on the Node server.
+/process          /about#how-we-work              301
+/coverage         /about#markets                  301
+/plant            /about#markets                  301
+/who-we-are       /about                          301
+/projects         /samples                        301
+/projects/*       /samples                        301
+/drawings         /samples/continuous-footing     301
+/admin            /                               302
+/admin/*          /                               302

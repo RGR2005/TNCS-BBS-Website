@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { answerQuestion } from "@/lib/assistant";
+import { STATIC_EXPORT } from "@/lib/static-mode";
 
 const OPEN_EVENT = "bbs:assistant:open";
 const NEAR_BOTTOM = 56;
@@ -55,7 +57,7 @@ const WELCOME: Message = {
   ],
 };
 
-export function Assistant() {
+export function Assistant({ contact = {} }: { contact?: { email?: string; phone?: string } }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([WELCOME]);
   const [input, setInput] = useState("");
@@ -174,6 +176,23 @@ export function Assistant() {
       }
       setSending(true);
 
+      if (STATIC_EXPORT) {
+        // No server in the static copy: the same matcher runs in the browser.
+        const reply = answerQuestion(text, contact);
+        setMessages((current) => [
+          ...current,
+          {
+            id: nextId.current++,
+            role: "bot",
+            text: reply.answer,
+            links: reply.links,
+            suggestions: reply.suggestions,
+          },
+        ]);
+        setSending(false);
+        return;
+      }
+
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 12_000);
       try {
@@ -213,7 +232,7 @@ export function Assistant() {
         setSending(false);
       }
     },
-    [sending]
+    [sending, contact]
   );
 
   const reset = useCallback(() => {

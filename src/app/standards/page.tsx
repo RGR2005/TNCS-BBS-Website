@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHero } from "@/components/site/page-hero";
 import { getEditContent } from "@/lib/content";
+import { editFlag, perRequest } from "@/lib/per-request";
 import { t } from "@/lib/copy";
 import { Ed } from "@/components/site/editable";
 import { ArrowRight, Cta, Eyebrow, SectionHead } from "@/components/site/ui";
@@ -14,7 +15,6 @@ export const metadata: Metadata = {
   alternates: { canonical: "/standards" },
 };
 
-export const dynamic = "force-dynamic";
 
 const LIMITS = [
   {
@@ -36,7 +36,8 @@ export default async function StandardsPage({
 }: {
   searchParams: Promise<{ edit?: string }>;
 }) {
-  const c = await getEditContent((await searchParams).edit);
+  await perRequest();
+  const c = await getEditContent(await editFlag(searchParams));
 
   return (
     <>

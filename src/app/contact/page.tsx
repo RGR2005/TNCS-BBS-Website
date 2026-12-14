@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PageHero } from "@/components/site/page-hero";
 import { getEditContent } from "@/lib/content";
+import { editFlag, perRequest } from "@/lib/per-request";
 import { t } from "@/lib/copy";
 import { QuoteForm } from "@/components/site/quote-form";
 import { Eyebrow } from "@/components/site/ui";
@@ -65,7 +66,8 @@ export default async function ContactPage({
 }: {
   searchParams: Promise<{ edit?: string }>;
 }) {
-  const c = await getEditContent((await searchParams).edit);
+  await perRequest();
+  const c = await getEditContent(await editFlag(searchParams));
   const profile = siteProfile();
 
   return (
@@ -255,7 +257,7 @@ export default async function ContactPage({
 
         <div className="mt-8 grid gap-10 lg:grid-cols-[1.35fr_0.65fr] lg:gap-16">
           <div>
-            <QuoteForm c={c} />
+            <QuoteForm c={c} mailTo={profile.email} />
           </div>
 
           <aside className="space-y-8">

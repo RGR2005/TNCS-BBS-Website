@@ -21,6 +21,10 @@ const ALIASES: Record<string, { file: string; name: string; size: string }> = {
   },
 };
 
+export function generateStaticParams(): Params[] {
+  return Object.keys(ALIASES).map((file) => ({ file }));
+}
+
 export const metadata: Metadata = {
   title: "Your download · BBS Rebar",
   robots: { index: false, follow: false },

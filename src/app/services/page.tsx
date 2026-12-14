@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHero } from "@/components/site/page-hero";
 import { getEditContent } from "@/lib/content";
+import { editFlag, perRequest } from "@/lib/per-request";
 import { t } from "@/lib/copy";
 import { Ed } from "@/components/site/editable";
 import { SectionHead, Cta, Eyebrow, ArrowRight, CheckMark } from "@/components/site/ui";
@@ -16,7 +17,6 @@ export const metadata: Metadata = {
     "Rebar shop drawings, placing drawings and bar information for US and Canadian projects, detailed in India and checked by a second detailer before issue.",
 };
 
-export const dynamic = "force-dynamic";
 
 const REVISIONS = [
   {
@@ -38,7 +38,8 @@ export default async function ServicesPage({
 }: {
   searchParams: Promise<{ edit?: string }>;
 }) {
-  const c = await getEditContent((await searchParams).edit);
+  await perRequest();
+  const c = await getEditContent(await editFlag(searchParams));
 
   return (
     <>

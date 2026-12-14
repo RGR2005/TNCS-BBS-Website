@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHero } from "@/components/site/page-hero";
 import { getEditContent } from "@/lib/content";
+import { editFlag, perRequest } from "@/lib/per-request";
 import { t } from "@/lib/copy";
 import { SheetGallery } from "@/components/site/sheet-gallery";
 import {
@@ -18,7 +19,10 @@ import { listCategories } from "@/lib/sample-categories";
 import { getControl } from "@/lib/control";
 import { toSheetItem } from "@/lib/sample-docs";
 
-export const dynamic = "force-dynamic";
+/** Every published set, so the static export writes one page per folder. */
+export function generateStaticParams(): Array<{ folder: string }> {
+  return publishedFolders(listFolders()).map((folder) => ({ folder: folder.slug }));
+}
 
 export async function generateMetadata({
   params,
@@ -41,9 +45,10 @@ export default async function SampleFolderPage({
   params: Promise<{ folder: string }>;
   searchParams: Promise<{ edit?: string }>;
 }) {
-  const [{ folder: slug }, query] = await Promise.all([params, searchParams]);
+  await perRequest();
+  const [{ folder: slug }, edit] = await Promise.all([params, editFlag(searchParams)]);
   if (!getControl().features.samples) notFound();
-  const c = await getEditContent(query.edit);
+  const c = await getEditContent(edit);
 
   const folders = listFolders();
   const visible = publishedFolders(folders);

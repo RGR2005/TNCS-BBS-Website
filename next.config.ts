@@ -1,10 +1,17 @@
 import type { NextConfig } from "next";
 
-// `npm run export` builds a static site into out/ for plain web hosting.
+// `npm run export` builds a static site into out/ for plain web hosting
+// (scripts/export-static.mjs). redirects() and headers() below only apply to
+// the Node server; the static copy uses public/_redirects instead.
 const demo =
   process.env.npm_lifecycle_event === "export" || process.env.DEMO_EXPORT === "1";
 
 const nextConfig: NextConfig = {
+  // Read by src/lib/static-mode.ts; inlined into server and browser code.
+  env: { NEXT_PUBLIC_STATIC_EXPORT: demo ? "1" : "" },
+  // A second package-lock.json in the parent folder otherwise makes Next pick
+  // the wrong project root.
+  turbopack: { root: process.cwd() },
   allowedDevOrigins: [
     "*.vercel.run",
     "*.p4.mlaiworld.com",
@@ -13,6 +20,9 @@ const nextConfig: NextConfig = {
     "127.0.0.1",
   ],
   output: demo ? "export" : undefined,
+  // The export moves the admin out of src/app, which breaks imports in admin
+  // components. scripts/export-static.mjs type-checks the full project first.
+  typescript: { ignoreBuildErrors: demo },
   basePath: process.env.NEXT_PUBLIC_BASE_PATH || undefined,
   images: { unoptimized: true },
   async redirects() {

@@ -1,6 +1,7 @@
 node_modules/
 .next/
 out/
+.export-stash/
 .env*.local
 *.tsbuildinfo
 .mlai/

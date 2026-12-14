@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getEditContent } from "@/lib/content";
+import { editFlag, perRequest } from "@/lib/per-request";
 import { t } from "@/lib/copy";
 import { Ed } from "@/components/site/editable";
 import { Band } from "@/components/site/band";
@@ -17,14 +18,13 @@ export const metadata: Metadata = {
     "Rebar shop drawings, placing drawings and bar information, detailed in India for projects across the United States and Canada. Demonstration drawings available to review.",
 };
 
-export const dynamic = "force-dynamic";
-
 export default async function HomePage({
   searchParams,
 }: {
   searchParams: Promise<{ edit?: string }>;
 }) {
-  const c = await getEditContent((await searchParams).edit);
+  await perRequest();
+  const c = await getEditContent(await editFlag(searchParams));
 
   return (
     <>

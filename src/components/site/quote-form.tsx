@@ -10,6 +10,8 @@ import {
   type EnquiryDraft,
 } from "@/lib/enquiry-form";
 import { CheckMark } from "./ui";
+import { STATIC_EXPORT } from "@/lib/static-mode";
+import { sendStaticEnquiry } from "@/lib/static-enquiry";
 
 type Values = EnquiryDraft;
 type Errors = Partial<Record<keyof Values, string>>;
@@ -66,9 +68,11 @@ function validate(values: Values): Errors {
   return checkEnquiry(values);
 }
 
-export function QuoteForm({ c }: { c?: Copy }) {
+export function QuoteForm({ c, mailTo = "" }: { c?: Copy; mailTo?: string }) {
   const line = (key: string, fallback: string) => t(c, key, fallback);
   const [values, setValues] = useState<Values>(EMPTY);
+  // Static copy without a form key: the enquiry went to the visitor's mail app.
+  const [mailApp, setMailApp] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [status, setStatus] = useState<Status>("idle");
   const [failure, setFailure] = useState<{ offline: boolean; message: string } | null>(null);
@@ -94,6 +98,26 @@ export function QuoteForm({ c }: { c?: Copy }) {
 
     setStatus("submitting");
     setFailure(null);
+    setMailApp(false);
+
+    if (STATIC_EXPORT) {
+      try {
+        const result = await sendStaticEnquiry(values, mailTo);
+        if (result.kind === "failed") {
+          setFailure({ offline: false, message: result.message });
+          setStatus("error");
+          return;
+        }
+        setMailApp(result.kind === "mail-app");
+        setReference(result.reference);
+        setStatus("success");
+      } catch {
+        setFailure({ offline: true, message: "" });
+        setStatus("error");
+      }
+      return;
+    }
+
     try {
       const response = await fetch("/api/enquiry", {
         method: "POST",
@@ -139,6 +163,12 @@ export function QuoteForm({ c }: { c?: Copy }) {
           <span data-field={K.doneTitle}>{line(K.doneTitle, "Drawing logged. Reference")}</span>{" "}
           {reference}.
         </h3>
+        {mailApp ? (
+          <p className="mt-3 max-w-[46ch] text-sm leading-relaxed text-ink-2">
+            Your email app has opened with this enquiry filled in. Press Send there to reach the
+            studio{mailTo ? ` at ${mailTo}` : ""}.
+          </p>
+        ) : null}
         <p className="mt-3 max-w-[46ch] text-sm leading-relaxed text-muted">
           <span data-field={K.doneLead}>
             {line(K.doneLead, "The studio replies within one working day,")}

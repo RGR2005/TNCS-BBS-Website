@@ -8,14 +8,13 @@ import { Ed } from "@/components/site/editable";
 import { services, getService } from "@/lib/services";
 import { documentsForCategories } from "@/lib/sample-docs";
 import { getContent } from "@/lib/content";
+import { perRequest } from "@/lib/per-request";
 import { t } from "@/lib/copy";
 import { quoteHref } from "@/lib/site";
 
 export function generateStaticParams() {
   return services.map((s) => ({ slug: s.slug }));
 }
-
-export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
@@ -37,6 +36,7 @@ export default async function ServicePage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  await perRequest();
   const { slug } = await params;
   const service = getService(slug);
   if (!service) notFound();
@@ -329,5 +329,3 @@ export default async function ServicePage({
     </>
   );
 }
-
-export const revalidate = 0;

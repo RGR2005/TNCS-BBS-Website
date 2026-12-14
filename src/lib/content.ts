@@ -3,6 +3,7 @@ import { getDb, logAudit } from "@/lib/db";
 import { currentUser } from "@/lib/auth";
 import { MAX_COPY } from "@/lib/copy-limits";
 import { services } from "@/lib/services";
+import { STATIC_EXPORT } from "@/lib/static-mode";
 
 export type Copy = Record<string, string>;
 
@@ -107,7 +108,7 @@ export function draftContent(): Copy {
  * only, so a preview can show exactly what is being edited.
  */
 export async function getEditContent(edit?: string): Promise<Copy> {
-  if (edit === "1" && (await currentUser())) return getDraftContent();
+  if (!STATIC_EXPORT && edit === "1" && (await currentUser())) return getDraftContent();
   return getContent();
 }
 

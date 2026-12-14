@@ -15,6 +15,7 @@ import type { SiteProfile } from "@/lib/settings";
 import type { BrandImages } from "@/lib/brand-shared";
 import type { SiteMode } from "@/lib/control-shared";
 import { EMPTY_NOTICE, type NoticeFields } from "@/lib/control-shared";
+import { STATIC_EXPORT } from "@/lib/static-mode";
 
 /**
  * Public chrome around the marketing site. The admin panel runs its own shell,
@@ -85,8 +86,11 @@ export function PublicChrome({
       <main id="main" className="pb-16 md:pb-0">{children}</main>
       <SiteFooter copy={copy} brand={brand} profile={profile} samples={samples} />
       <MobileCta copy={copy} />
-      {assistant ? <Assistant /> : null}
-      <VisitTracker />
+      {assistant ? (
+        <Assistant contact={STATIC_EXPORT ? { email: profile?.email, phone: profile?.phone } : undefined} />
+      ) : null}
+      {/* Visit stats need the server; the static copy has none. */}
+      {STATIC_EXPORT ? null : <VisitTracker />}
       <Cursor />
     </MotionProvider>
   );

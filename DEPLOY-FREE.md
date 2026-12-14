@@ -1,6 +1,42 @@
 # Free hosting for this site
 
-## Why not Cloudflare Pages or Workers
+## Option 1: Cloudflare Pages, static copy (public pages only)
+
+`npm run export` (scripts/export-static.mjs) writes the public site to `out/` as plain
+files. It reads `data/quotes.db` at build time, so the copy, colours, layout and
+published samples you set in the admin are baked in. Run it on the machine that has
+the database.
+
+What changes in the static copy:
+
+- No admin panel (`/admin` redirects to the home page). Edit locally with `npm run dev`,
+  then export and upload again.
+- Sample sheets are written as watermarked `.webp` files under `/sample-files/`.
+- The assistant answers in the browser from the same built-in replies.
+- No visitor statistics.
+- The enquiry form: set `NEXT_PUBLIC_WEB3FORMS_KEY` before exporting (free key from
+  https://web3forms.com, sent to the address that should receive enquiries) and each
+  enquiry is emailed to you. Without a key, the form opens the visitor's email app,
+  addressed to the studio email from Settings.
+- Redirects for old links come from `public/_redirects`.
+
+Steps:
+
+```
+$env:NEXT_PUBLIC_WEB3FORMS_KEY = "your-key"   # optional, PowerShell
+npm run export
+```
+
+Cloudflare dashboard → Workers & Pages → Create application → Pages → Upload assets
+(direct upload), name the project, drag in the `out` folder, deploy. Then add your
+domain under the project's Custom domains. Repeat the export and upload after edits.
+
+Do not connect the GitHub repository for automatic builds: the database is not in Git,
+so a build there would only show the code defaults.
+
+## Option 2: the full site (admin, enquiries, stats)
+
+## Why the full site cannot run on Cloudflare Pages or Workers
 
 The whole application state is one SQLite file, `data/quotes.db`, opened with Node's
 built-in `node:sqlite` (`src/lib/db.ts`), and admin uploads are written to

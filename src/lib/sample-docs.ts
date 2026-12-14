@@ -10,6 +10,7 @@ import {
   type MediaFile,
 } from "@/lib/media";
 import { getCategoryBySlug, type SampleCategory } from "@/lib/sample-categories";
+import { sampleImageUrl } from "@/lib/static-mode";
 
 /**
  * One mapping from a stored file to the shape the sample room reads. The set
@@ -27,8 +28,8 @@ export function toSheetItem(file: MediaFile, folder: Folder, category: string): 
     size: formatBytes(file.bytes),
     description: file.description,
     alt: file.alt,
-    preview: hasPreview ? `/api/sample/${file.id}/preview` : "",
-    full: !pdf && isImage(file.mime) ? `/api/sample/${file.id}/full` : "",
+    preview: hasPreview ? sampleImageUrl([file.id, "preview"]) : "",
+    full: !pdf && isImage(file.mime) ? sampleImageUrl([file.id, "full"]) : "",
     kind: fileKind(file.mime, file.path),
     isPdf: pdf,
     set: folder.name,

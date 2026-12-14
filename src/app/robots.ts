@@ -1,24 +1,9 @@
 import type { MetadataRoute } from "next";
-import { siteUrl } from "@/lib/site";
-import { getControl } from "@/lib/control";
+import { robotsRules } from "@/lib/seo-routes";
 
+// Live server only; the static export swaps in scripts/static-export/robots.ts.
 export const dynamic = "force-dynamic";
 
 export default function robots(): MetadataRoute.Robots {
-  // The super admin can pull the site out of search engines without closing it:
-  // the whole tree becomes disallow, including the sitemap reference.
-  if (!getControl().features.index) {
-    return { rules: [{ userAgent: "*", disallow: "/" }] };
-  }
-  return {
-    rules: [
-      {
-        userAgent: "*",
-        allow: "/",
-        disallow: ["/admin", "/api"],
-      },
-    ],
-    sitemap: `${siteUrl}/sitemap.xml`,
-    host: siteUrl,
-  };
+  return robotsRules();
 }

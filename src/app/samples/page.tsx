@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHero } from "@/components/site/page-hero";
 import { getEditContent } from "@/lib/content";
+import { perRequest } from "@/lib/per-request";
+import { STATIC_EXPORT, sampleImageUrl } from "@/lib/static-mode";
 import { t } from "@/lib/copy";
 import { SampleLibrary, type LibraryCategory, type LibrarySet } from "@/components/site/sample-library";
 import type { SampleDoc } from "@/components/site/sample-index";
@@ -28,12 +30,10 @@ export const metadata: Metadata = {
   alternates: { canonical: "/samples" },
 };
 
-export const dynamic = "force-dynamic";
-
 function coverFor(folder: Folder): string {
-  if (folder.coverPath) return `/api/sample/cover/${folder.id}/preview`;
+  if (folder.coverPath) return sampleImageUrl(["cover", folder.id, "preview"]);
   const first = listPublishedMedia(folder.id).find((file) => isImage(file.mime) || file.previewPath);
-  return first ? `/api/sample/${first.id}/preview` : "";
+  return first ? sampleImageUrl([first.id, "preview"]) : "";
 }
 
 function docFor(file: MediaFile, folder: Folder, category: string, categoryId: number): SampleDoc {
@@ -47,8 +47,8 @@ function docFor(file: MediaFile, folder: Folder, category: string, categoryId: n
     size: formatBytes(file.bytes),
     description: file.description,
     alt: file.alt,
-    preview: hasPreview ? `/api/sample/${file.id}/preview` : "",
-    full: !pdf && isImage(file.mime) ? `/api/sample/${file.id}/full` : "",
+    preview: hasPreview ? sampleImageUrl([file.id, "preview"]) : "",
+    full: !pdf && isImage(file.mime) ? sampleImageUrl([file.id, "full"]) : "",
     kind: fileKind(file.mime, file.path),
     isPdf: pdf,
     set: folder.name,
@@ -62,8 +62,10 @@ export default async function SamplesPage({
 }: {
   searchParams: Promise<{ edit?: string; cat?: string }>;
 }) {
+  await perRequest();
   if (!getControl().features.samples) notFound();
-  const query = await searchParams;
+  // The static export has no query string at build time; it opens on "all".
+  const query: { edit?: string; cat?: string } = STATIC_EXPORT ? {} : await searchParams;
   const c = await getEditContent(query.edit);
 
   const folders = listFolders();
