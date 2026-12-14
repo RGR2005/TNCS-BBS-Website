@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+.env*.local
+*.tsbuildinfo
+.mlai/
+.DS_Store
+data/
+
+# handover zips embed data/quotes.db (admin accounts + mail credentials)
+*.zip

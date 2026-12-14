@@ -1,0 +1,3 @@
+- fab-workshop.jpg: Photo by jannonivergall on Pixabay (https://pixabay.com/photos/worker-grinder-factory-workplace-5736096/)
+- site-erection.jpg: Photo by Ralphs_Fotos on Pixabay (https://pixabay.com/photos/crane-construction-crane-load-crane-2511304/)
+- steel-frame.jpg: Photo by seth0s on Pixabay (https://pixabay.com/photos/dome-construction-berlin-background-664000/)

@@ -1,0 +1,100 @@
+BBS REBAR — TECH STACK & HOSTING GUIDE
+=====================================
+
+Fully developed by TNCS Technologies.
+This file describes what the site is built on and how to host it.
+For running it on your own machine, see RUN.txt.
+
+
+1. TECH STACK
+-------------
+
+Framework        Next.js 16.2.10, App Router (src/app)
+UI               React 19.2.4, TypeScript 5
+Styling          Tailwind CSS 4, shadcn/radix-ui, clsx, tailwind-merge,
+                 class-variance-authority
+Motion           framer-motion 12, GSAP 3.15, Lenis 1.3
+Fonts            self-hosted through @fontsource (Anton, IBM Plex Sans),
+                 no Google font CDN at runtime
+Images           WebP files in public/, next.config.ts sets
+                 images.unoptimized: true (no image server needed)
+Lint             ESLint 9 + eslint-config-next
+Tests            none in the project
+Node engine      package.json declares >=20.9, .nvmrc pins 20.19.6
+Server route     one: POST /api/quotes (src/app/api/quotes/route.ts)
+Storage          SQLite through Node's built-in node:sqlite
+                 (src/lib/quote-store.ts), file data/quotes.db,
+                 path overridable with QUOTE_DB_PATH
+Static build     next.config.ts sets output: "export" for `npm run export`
+
+
+2. IMPORTANT BEFORE YOU PICK A HOST
+-----------------------------------
+
+The enquiry form writes to a SQLite file on disk. Node's documentation
+shows node:sqlite is available without the --experimental-sqlite flag
+from Node v22.13.0 and v23.4.0 onward, so any host that runs the Node
+server must have Node 22.13+ or 23.4+, not the 20 pinned in .nvmrc.
+
+Serverless platforms have no persistent disk. There the form can accept
+a submission but the row will not survive a redeploy or a new instance.
+Move enquiries to Postgres (for example Neon) or a form service before
+going live on such a platform.
+
+
+3. OPTION A — VERCEL
+--------------------
+
+1. Push this folder to a GitHub repository.
+2. In Vercel: Add New > Project, import the repository.
+3. Framework is detected as Next.js. Build command `npm run build`,
+   install command `npm install`. No environment variables are required.
+4. Deploy, then add your domain under Settings > Domains.
+5. Move the enquiry storage off SQLite (see section 2).
+
+
+4. OPTION B — VPS OR cPANEL NODE HOST
+-------------------------------------
+
+1. Install Node 22.13+ (or 23.4+) on the server.
+2. Upload the project (or `git clone`) and enter the folder.
+3. npm ci
+4. npm run build
+5. npm start            (serves on port 3000; set PORT to change it)
+
+Keep it alive with pm2:
+   npm install -g pm2
+   pm2 start "npm start" --name bbs-rebar
+   pm2 save && pm2 startup
+
+Put nginx in front as a reverse proxy to 127.0.0.1:3000 and add a TLS
+certificate (certbot). The SQLite file data/quotes.db persists here, so
+the form keeps its records; back that file up.
+
+
+5. OPTION C — STATIC HOSTING (NO SERVER)
+----------------------------------------
+
+1. npm run export        (writes a static site into out/)
+2. Upload the contents of out/ to any web host or cPanel public_html.
+3. The /api/quotes route does not exist in a static build, so the
+   contact form must post to an external form service instead.
+
+
+6. AFTER GOING LIVE
+-------------------
+
+- Check the contact form once on the live domain and confirm the row
+  reached your database or inbox.
+- Keep the hidden developer watermark (layout.tsx) and LICENSE.md
+  credit intact: this site is credited to TNCS Technologies.
+- Re-run `npm run build` after any change before deploying again.
+
+
+7. FILES TO KEEP
+----------------
+
+RUN.txt              local run steps
+HOSTING.txt          this file
+LICENSE.md           credit to TNCS Technologies
+bbs-rebar-tncs.zip   whole site as one downloadable folder

@@ -1,0 +1,144 @@
+BBS REBAR — WEBSITE
+===================
+
+Fully developed by TNCS Technologies.
+Built with Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4.
+
+
+1. WHAT IS IN THIS FOLDER
+-------------------------
+
+    src/                 all pages, components and API routes
+    public/              images, brand logo, video, drawings, uploads
+    scripts/             seed scripts (sample enquiries, admin user)
+    data/quotes.db       SQLite database: saved editor copy, site settings,
+                         colours, section layout, mail settings, enquiries
+    package.json         dependencies and scripts
+    package-lock.json    exact dependency versions (npm install uses this)
+    next.config.ts, tsconfig.json, postcss.config.mjs, eslint.config.mjs,
+    components.json, next-env.d.ts, .nvmrc    build configuration
+
+node_modules/ and .next/ are NOT included — `npm install` recreates them.
+
+
+2. WHAT YOU NEED
+----------------
+
+- Node.js 22.13 or newer (24.x recommended) — https://nodejs.org
+  Node 22.13+ is required because the enquiry form and the admin panel
+  store data with Node's built-in SQLite (node:sqlite).
+- npm (comes with Node)
+- No database server, no account, no API keys to start.
+
+Optional, only for sending enquiry emails:
+
+    RESEND_API_KEY=...                 Resend key (or paste it at /admin/mail)
+    or SMTP settings on /admin/mail    Gmail address + app password
+
+
+3. RUN IT (development)
+-----------------------
+
+    npm install          # first time only
+    npm run dev          # hot-reload server
+
+Open http://localhost:3000
+
+
+4. RUN THE PRODUCTION BUILD
+---------------------------
+
+    npm install          # if you have not already
+    npm run build
+    npm start
+
+Open http://localhost:3000 — this is the fast, final build.
+Set PORT=XXXX before `npm start` if 3000 is taken.
+
+
+5. ADMIN PANEL
+--------------
+
+    http://localhost:3000/admin/login
+
+Accounts already in data/quotes.db (change these passwords after setting
+the site up on a real domain):
+
+    admin@bbs.com       password: admin
+    owner@bbsrebar.in   password: admin
+
+Screens: 01 Overview, 02 Visual editor, 03 Content, 04 Media, 05 Files,
+06 Brand, 07 Enquiries, 08 Settings, 09 Mail, plus the colour system.
+
+    /admin/editor/<page>   click any line of the live site and edit it
+    /admin/colour          the site palette (contrast-checked)
+    /admin/mail            sender, template, test email
+
+If you delete data/quotes.db, the schema is recreated empty on the next
+request; create the owner login again with:
+
+    ADMIN_EMAIL=you@example.com ADMIN_PASSWORD=choose-something \
+      node --experimental-strip-types scripts/seed-admin.ts
+
+
+6. THE DATABASE
+---------------
+
+Everything you saved in the admin lives in data/quotes.db and comes with
+this folder, so the site looks exactly as it did. Keep a copy of that file
+before you change anything; it is the only state the site has. To start
+from the code defaults instead, move the file away and restart.
+
+    QUOTE_DB_PATH=/absolute/path/quotes.db    store it elsewhere
+
+It also holds the mail credentials you saved on /admin/mail, so keep this
+folder private.
+
+
+7. PAGES
+--------
+
+/                  home
+/samples           sample library (categories + documents)
+/standards         standards we draw to
+/services          five services, each with its own page
+/about             company
+/process           how a package runs
+/coverage          capacity and coverage (US & Canada)
+/contact           enquiry form
+/projects          project ledger
+/drawings          sample drawing set
+/plant             redirects to /coverage
+/admin             the admin panel
+
+
+8. CHECKS
+---------
+
+    npx tsc --noEmit   # type check
+    npx eslint src     # lint
+    npm run build      # production build
+
+
+9. DEPLOY
+---------
+
+Any Node host (VPS, Railway, Render, a server of your own):
+
+    npm ci && npm run build && npm start
+
+The site writes data/quotes.db to disk, so the host needs a persistent
+volume. On serverless hosts (Vercel) enquiries are not persisted unless
+the database file sits on a mounted volume.
+
+For a static copy without the admin (public pages only):
+
+    npm run export     # writes out/
+
+
+10. CREDIT
+----------
+
+Designed and developed by TNCS Technologies.
+The same credit is embedded in the site source, page metadata and a
+hidden element on every page.

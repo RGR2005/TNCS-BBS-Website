@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 403 100" fill="none">
+  <g transform="translate(0 7.89) scale(0.95)"><path d="M -4 85 L 2 81 Q 6 79 6 70 L 6 12 L 20 12 A 16 16 0 0 1 20 44 L 6 44 L 20 44 A 16 16 0 0 1 20 76 L 6 76 L 56 76 L 66 76 L 66 12 L 80 12 A 16 16 0 0 1 80 44 L 66 44 L 80 44 A 16 16 0 0 1 80 76 L 66 76 L 138 76 M 122 76 L 152 76 A 16 16 0 0 0 152 44 L 144 44 A 16 16 0 0 1 144 12 L 164 12 L 172 4" fill="none" stroke="#B02F16" stroke-width="12" stroke-linecap="butt" stroke-linejoin="round"/></g>
+  <text x="194.43010752688173" y="60" font-family="Anton" font-size="74" fill="#171A1C" letter-spacing="2">BBS</text>
+  <text x="196.43010752688173" y="88" font-family="IBM Plex Sans" font-weight="700" font-size="23" fill="#B02F16" letter-spacing="10">REBAR</text>
+</svg>

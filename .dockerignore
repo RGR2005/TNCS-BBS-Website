@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+.git
+.mlai
+data
+*.zip
+*.tsbuildinfo
+.env*
+README.md
+RUN.txt
+HOSTING.txt

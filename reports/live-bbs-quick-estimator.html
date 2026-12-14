@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Live BBS quick estimator — calculation sheet</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 20mm; }
+  :root {
+    --ink: #141312;
+    --muted: #55504a;
+    --faint: #857d73;
+    --line: #d8d1c6;
+    --accent: #a8601f;
+    --paper: #fdfbf7;
+    --panel: #f5f1e9;
+  }
+  * { box-sizing: border-box; }
+  html { background: #e9e4db; }
+  body {
+    margin: 0 auto;
+    max-width: 820px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 15px/1.6 "Helvetica Neue", Helvetica, Arial, sans-serif;
+    padding: 40px 44px 56px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  h1, h2, h3 { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; margin: 0; }
+  .top {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 24px;
+    border-bottom: 2px solid var(--ink); padding-bottom: 14px;
+  }
+  .brand { font-weight: 700; letter-spacing: 0.14em; font-size: 13px; }
+  .brand span { color: var(--accent); }
+  .brand small { display: block; font-weight: 400; letter-spacing: 0.18em; font-size: 9.5px; color: var(--muted); margin-top: 4px; }
+  .meta { text-align: right; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); line-height: 1.9; }
+  .title { margin-top: 34px; }
+  .kicker { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  h1 { font-size: 34px; line-height: 1.08; letter-spacing: -0.01em; margin-top: 10px; }
+  .lead { margin: 12px 0 0; max-width: 60ch; color: var(--muted); }
+  section { margin-top: 30px; page-break-inside: avoid; }
+  h2 { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--faint); border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 14px; }
+  h3 { font-size: 14px; margin-bottom: 6px; }
+  .formula {
+    background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    padding: 16px 18px; font-family: "SFMono-Regular", Consolas, monospace; font-size: 13px; line-height: 2;
+  }
+  .formula b { color: var(--accent); font-weight: 600; }
+  .vars { margin: 10px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { font-size: 9.5px; letter-spacing: 0.13em; text-transform: uppercase; color: var(--faint); font-weight: 600; border-bottom: 1px solid var(--ink); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tfoot td { border-bottom: none; border-top: 2px solid var(--ink); font-weight: 700; }
+  .examples { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card { border: 1px solid var(--line); background: #fff; padding: 14px 16px; }
+  .card .eq { font-family: "SFMono-Regular", Consolas, monospace; font-size: 11.5px; color: var(--muted); line-height: 1.9; }
+  .card .out { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card .out div { background: var(--panel); padding: 8px 10px; }
+  .card .out span { display: block; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+  .card .out strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+  .lines td:first-child { width: 110px; font-size: 9.5px; letter-spacing: 0.13em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  .lines td { padding: 9px 8px; vertical-align: top; }
+  .note { margin-top: 26px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 11.5px; color: var(--faint); }
+  .foot { margin-top: 18px; display: flex; justify-content: space-between; gap: 20px; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+  @media print { html { background: #fff; } body { max-width: none; padding: 0; background: #fff; } .examples { gap: 12px; } }
+  @media (max-width: 640px) { body { padding: 24px 18px 36px; } h1 { font-size: 26px; } .examples { grid-template-columns: 1fr; } .top { flex-direction: column; gap: 10px; } .meta { text-align: left; } }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="brand">BBS<span>REBAR</span><small>ENGINEERING SERVICES</small></div>
+  <div class="meta">Calculation sheet<br />ASTM A615 &middot; ACI 318<br />Rev A &middot; 12 Dec 2026</div>
+</div>
+
+<div class="title">
+  <p class="kicker">Inside the estimate</p>
+  <h1>Live BBS quick estimator</h1>
+  <p class="lead">Cut length and steel weight for a bar group, worked from bar size, member length and count — the same arithmetic as a bar bending schedule. This sheet states the formula behind the calculator, the bar data it uses, and two worked examples.</p>
+</div>
+
+<section>
+  <h2>01 &middot; The formula</h2>
+  <div class="formula">
+    cut length &nbsp;= member length + <b>20d</b> &divide; 12 &nbsp;&nbsp;<i>(hooked bars only)</i><br />
+    weight lb &nbsp;&nbsp;= cut length &times; unit weight (lb/ft) &times; number of bars<br />
+    tonnage &nbsp;&nbsp;&nbsp;= weight lb &divide; 2,000
+  </div>
+  <ul class="vars">
+    <li><b>d</b> is the nominal bar diameter in inches, from the size table below.</li>
+    <li>The hook allowance is a single 20d per bar, counted once for both hooked ends.</li>
+    <li>Laps, waste and bend deductions are excluded; hook and lap details are taken from the engineer's notes when an estimate is issued.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>02 &middot; Bar data (ASTM A615 nominal)</h2>
+  <table>
+    <thead>
+      <tr><th>Size</th><th class="num">Diameter (in)</th><th class="num">Unit weight (lb/ft)</th><th class="num">20d allowance (ft)</th><th class="num">Weight per 20 ft bar (lb)</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>#3</td><td class="num">0.375</td><td class="num">0.376</td><td class="num">0.625</td><td class="num">7.5</td></tr>
+      <tr><td>#4</td><td class="num">0.500</td><td class="num">0.668</td><td class="num">0.833</td><td class="num">13.4</td></tr>
+      <tr><td>#5</td><td class="num">0.625</td><td class="num">1.043</td><td class="num">1.042</td><td class="num">20.9</td></tr>
+      <tr><td>#6</td><td class="num">0.750</td><td class="num">1.502</td><td class="num">1.250</td><td class="num">30.0</td></tr>
+      <tr><td>#8</td><td class="num">1.000</td><td class="num">2.670</td><td class="num">1.667</td><td class="num">53.4</td></tr>
+      <tr><td>#10</td><td class="num">1.270</td><td class="num">4.303</td><td class="num">2.117</td><td class="num">86.1</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>03 &middot; Worked examples</h2>
+  <div class="examples">
+    <div class="card">
+      <h3>#5, 16 ft, 10 bars, hooks on</h3>
+      <div class="eq">
+        20 &times; 0.625 &divide; 12 = 1.04 ft<br />
+        16.00 + 1.04 = 17.04 ft cut<br />
+        17.04 &times; 1.043 &times; 10 = 177.7 lb
+      </div>
+      <div class="out">
+        <div><span>Cut / bar</span><strong>17.04 ft</strong></div>
+        <div><span>Total</span><strong>177.7 lb</strong></div>
+        <div><span>Unit weight</span><strong>1.043 lb/ft</strong></div>
+        <div><span>Tonnage</span><strong>0.089 t</strong></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>#6, 16 ft, 10 bars, hooks on</h3>
+      <div class="eq">
+        20 &times; 0.750 &divide; 12 = 1.25 ft<br />
+        16.00 + 1.25 = 17.25 ft cut<br />
+        17.25 &times; 1.502 &times; 10 = 259.1 lb
+      </div>
+      <div class="out">
+        <div><span>Cut / bar</span><strong>17.25 ft</strong></div>
+        <div><span>Total</span><strong>259.1 lb</strong></div>
+        <div><span>Unit weight</span><strong>1.502 lb/ft</strong></div>
+        <div><span>Tonnage</span><strong>0.130 t</strong></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>04 &middot; The five lines the estimate is built on</h2>
+  <table class="lines">
+    <tbody>
+      <tr>
+        <td>Basis</td>
+        <td>Drawing numbers, issue dates and addenda used.</td>
+      </tr>
+      <tr>
+        <td>Allowances</td>
+        <td>Assumptions for laps, hooks and waste.</td>
+      </tr>
+      <tr>
+        <td>Checks</td>
+        <td>Element totals compared with the overall weight.</td>
+      </tr>
+      <tr>
+        <td>Format</td>
+        <td>Excel workbook and PDF summary.</td>
+      </tr>
+      <tr>
+        <td>Scope</td>
+        <td>Estimated quantities only. Apply your own unit rates.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>05 &middot; What the take-off answers</h2>
+  <div class="examples" style="grid-template-columns:repeat(3,1fr)">
+    <div class="card">
+      <h3>By element</h3>
+      <p style="margin:0;font-size:12.5px;color:var(--muted)">Foundations, walls and slabs.</p>
+    </div>
+    <div class="card">
+      <h3>By bar size</h3>
+      <p style="margin:0;font-size:12.5px;color:var(--muted)">Estimated length and weight.</p>
+    </div>
+    <div class="card">
+      <h3>By revision</h3>
+      <p style="margin:0;font-size:12.5px;color:var(--muted)">Changes in estimated quantities.</p>
+    </div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px">
+    <div>
+      <h3 style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:8px">How we estimate</h3>
+      <p style="margin:0;font-size:12.5px;color:var(--muted)">We review the bid drawings, specifications and addenda, then measure rebar by structural element and bar size. We flag missing details and record assumptions that affect the total.</p>
+    </div>
+    <div>
+      <h3 style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:8px">What you get</h3>
+      <ul style="margin:0;padding-left:16px;font-size:12.5px;color:var(--muted);line-height:1.9">
+        <li>Quantity takeoff by element and bar size</li>
+        <li>Weight summary in US or metric units</li>
+        <li>Scope notes, exclusions and open questions</li>
+        <li>Quantity changes for revised bid documents</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>06 &middot; The schedule under the calculator</h2>
+  <p class="lead" style="margin-top:0">Each bar group added to the calculator becomes a mark — size, shape, quantity, cut length and weight — and the footer totals the package. The three marks seeded on the page reproduce the sample estimate:</p>
+  <table>
+    <thead>
+      <tr><th>Mark</th><th>Member</th><th>Size</th><th>Shape</th><th class="num">Qty</th><th class="num">Cut</th><th class="num">Weight</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>F1</td><td>Footings</td><td>#5</td><td>Straight</td><td class="num">115</td><td class="num">20.00 ft</td><td class="num">2,398.9 lb</td></tr>
+      <tr><td>W1</td><td>Walls</td><td>#4</td><td>Straight</td><td class="num">173</td><td class="num">16.00 ft</td><td class="num">1,849.0 lb</td></tr>
+      <tr><td>S1</td><td>Slabs</td><td>#4</td><td>Straight</td><td class="num">405</td><td class="num">12.00 ft</td><td class="num">3,246.5 lb</td></tr>
+    </tbody>
+    <tfoot>
+      <tr><td colspan="4">Schedule total</td><td class="num">693</td><td></td><td class="num">7,494.4 lb<br />3.747 t</td></tr>
+    </tfoot>
+  </table>
+</section>
+
+<p class="note">Demonstration figures only. Unit weights are ASTM A615 nominal; an issued estimate follows the project's bar list, grades and the engineer's hook and lap details. The calculator lives on the bar information &amp; schedules page, under the anchor <strong>/services/bar-bending-schedules#estimator</strong>, and BBS Assist links to it.</p>
+
+<div class="foot">
+  <span>BBS Rebar &middot; India</span>
+  <span>Rebar detailing for US &amp; Canadian projects</span>
+</div>
+
+</body>
+</html>
