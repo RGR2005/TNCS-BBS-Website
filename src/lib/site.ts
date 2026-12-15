@@ -8,7 +8,7 @@ export const company = {
 };
 
 /** Canonical origin for metadata, sitemap and structured data. */
-export const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://bbsrebar.in").replace(/\/$/, "");
+export const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://bbsrebar.shop").replace(/\/$/, "");
 
 export type NavItem = {
   label: string;
