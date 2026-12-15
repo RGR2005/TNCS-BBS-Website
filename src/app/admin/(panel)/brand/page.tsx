@@ -5,10 +5,12 @@ import {
   BRAND_SLOTS,
   getBrand,
   listBrandAssets,
+  MAX_BRAND_BYTES,
   type BrandAsset,
   type BrandSlot,
 } from "@/lib/brand";
 import { deleteBrandAction, updateBrandAction } from "@/app/admin/brand-actions";
+import { SizedFileInput } from "@/components/admin/sized-file-input";
 
 export const metadata = { title: "Brand" };
 
@@ -86,7 +88,7 @@ function SlotUpload({
       <p className="text-[12px] leading-relaxed text-muted">{hint}</p>
       <label className="flex flex-col gap-1.5">
         <span className="a-field-label">Image</span>
-        <input type="file" name="file" accept={ACCEPT} required className="a-input py-2" />
+        <SizedFileInput maxEach={MAX_BRAND_BYTES} name="file" accept={ACCEPT} required className="a-input py-2" />
       </label>
       <label className="flex flex-col gap-1.5">
         <span className="a-field-label">Name (optional)</span>
@@ -106,8 +108,7 @@ function SlotUpload({
 
 export default async function BrandPage() {
   await requireUser();
-  const { images } = getBrand();
-  const assets = listBrandAssets();
+  const [{ images }, assets] = await Promise.all([getBrand(), listBrandAssets()]);
 
   return (
     <>
@@ -168,7 +169,7 @@ export default async function BrandPage() {
             <input type="hidden" name="slot" value="extra" />
             <label className="flex flex-col gap-1.5 sm:col-span-2">
               <span className="a-field-label">Image</span>
-              <input type="file" name="file" accept={ACCEPT} required className="a-input py-2" />
+              <SizedFileInput maxEach={MAX_BRAND_BYTES} name="file" accept={ACCEPT} required className="a-input py-2" />
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="a-field-label">Name</span>

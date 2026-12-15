@@ -90,30 +90,30 @@ function toSection(row: Row): CustomSection {
   };
 }
 
-function rows(page?: string): CustomSection[] {
+async function rows(page?: string): Promise<CustomSection[]> {
   const db = getDb();
   const found = page
-    ? (db
+    ? ((await db
         .prepare("SELECT * FROM custom_sections WHERE page = ? ORDER BY position, id")
-        .all(page) as Row[])
-    : (db.prepare("SELECT * FROM custom_sections ORDER BY page, position, id").all() as Row[]);
+        .all(page)) as Row[])
+    : ((await db.prepare("SELECT * FROM custom_sections ORDER BY page, position, id").all()) as Row[]);
   return found.map(toSection);
 }
 
 /** Everything built on one page, hidden ones included: the editor needs both. */
-export function listSections(page: string): CustomSection[] {
+export async function listSections(page: string): Promise<CustomSection[]> {
   return rows(page);
 }
 
 /** What the public page renders: visible sections, in order. */
-export const sectionsForPage = cache((page: string): CustomSection[] =>
-  rows(page).filter((section) => !section.hidden)
+export const sectionsForPage = cache(async (page: string): Promise<CustomSection[]> =>
+  (await rows(page)).filter((section) => !section.hidden)
 );
 
-export function sectionCount(page: string): number {
-  const row = getDb()
+export async function sectionCount(page: string): Promise<number> {
+  const row = (await getDb()
     .prepare("SELECT COUNT(*) AS n FROM custom_sections WHERE page = ?")
-    .get(page) as { n: number };
+    .get(page)) as { n: number };
   return Number(row.n);
 }
 
@@ -124,46 +124,53 @@ export type SectionInput = {
   data: SectionData;
 };
 
-export function saveSection(input: SectionInput, actor: string): number {
+export async function saveSection(input: SectionInput, actor: string): Promise<number> {
   const db = getDb();
   const now = new Date().toISOString();
   const payload = JSON.stringify(input.data);
   if (input.id) {
-    db.prepare(
-      `UPDATE custom_sections SET kind = ?, data = ?, updated_at = ?, updated_by = ?
-       WHERE id = ? AND page = ?`
-    ).run(input.kind, payload, now, actor, input.id, input.page);
-    logAudit(actor, "section.save", `${input.page}#${input.id} ${input.kind}`);
+    await db
+      .prepare(
+        `UPDATE custom_sections SET kind = ?, data = ?, updated_at = ?, updated_by = ?
+         WHERE id = ? AND page = ?`
+      )
+      .run(input.kind, payload, now, actor, input.id, input.page);
+    await logAudit(actor, "section.save", `${input.page}#${input.id} ${input.kind}`);
     return input.id;
   }
-  const next = db
+  const next = (await db
     .prepare("SELECT COALESCE(MAX(position), -1) + 1 AS n FROM custom_sections WHERE page = ?")
-    .get(input.page) as { n: number };
-  const created = db
+    .get(input.page)) as { n: number };
+  const created = await db
     .prepare(
       `INSERT INTO custom_sections (page, kind, position, hidden, data, created_at, updated_at, updated_by)
        VALUES (?, ?, ?, 0, ?, ?, ?, ?)`
     )
     .run(input.page, input.kind, Number(next.n), payload, now, now, actor);
-  logAudit(actor, "section.create", `${input.page} ${input.kind}`);
+  await logAudit(actor, "section.create", `${input.page} ${input.kind}`);
   return Number(created.lastInsertRowid);
 }
 
-export function deleteSection(id: number, page: string, actor: string): void {
-  getDb().prepare("DELETE FROM custom_sections WHERE id = ? AND page = ?").run(id, page);
-  logAudit(actor, "section.delete", `${page}#${id}`);
+export async function deleteSection(id: number, page: string, actor: string): Promise<void> {
+  await getDb().prepare("DELETE FROM custom_sections WHERE id = ? AND page = ?").run(id, page);
+  await logAudit(actor, "section.delete", `${page}#${id}`);
 }
 
-export function setSectionHidden(id: number, page: string, hidden: boolean, actor: string): void {
-  getDb()
+export async function setSectionHidden(
+  id: number,
+  page: string,
+  hidden: boolean,
+  actor: string
+): Promise<void> {
+  await getDb()
     .prepare("UPDATE custom_sections SET hidden = ?, updated_at = ?, updated_by = ? WHERE id = ? AND page = ?")
     .run(hidden ? 1 : 0, new Date().toISOString(), actor, id, page);
-  logAudit(actor, hidden ? "section.hide" : "section.show", `${page}#${id}`);
+  await logAudit(actor, hidden ? "section.hide" : "section.show", `${page}#${id}`);
 }
 
 /** Swap a section with its neighbour: positions are rewritten so they stay 0..n-1. */
-export function moveSection(id: number, page: string, delta: -1 | 1, actor: string): void {
-  const list = rows(page);
+export async function moveSection(id: number, page: string, delta: -1 | 1, actor: string): Promise<void> {
+  const list = await rows(page);
   const index = list.findIndex((section) => section.id === id);
   const target = index + delta;
   if (index < 0 || target < 0 || target >= list.length) return;
@@ -172,6 +179,6 @@ export function moveSection(id: number, page: string, delta: -1 | 1, actor: stri
   ordered.splice(target, 0, moved);
   const db = getDb();
   const update = db.prepare("UPDATE custom_sections SET position = ? WHERE id = ?");
-  ordered.forEach((section, position) => update.run(position, section.id));
-  logAudit(actor, "section.move", `${page}#${id} ${delta > 0 ? "down" : "up"}`);
+  for (const [position, section] of ordered.entries()) await update.run(position, section.id);
+  await logAudit(actor, "section.move", `${page}#${id} ${delta > 0 ? "down" : "up"}`);
 }

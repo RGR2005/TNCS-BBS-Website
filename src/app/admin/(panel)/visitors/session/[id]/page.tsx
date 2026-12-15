@@ -33,10 +33,10 @@ function where(country: string, city: string, region: string): string {
 
 export default async function VisitSessionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const detail = sessionDetail(id);
+  const detail = await sessionDetail(id);
   if (!detail) notFound();
   const { session, pages } = detail;
-  const history = visitorSessions(session.visitorId, 8);
+  const history = await visitorSessions(session.visitorId, 8);
 
   return (
     <>

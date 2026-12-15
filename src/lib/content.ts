@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { getDb, logAudit } from "@/lib/db";
+import { getDb, logAudit, type Db } from "@/lib/db";
 import { currentUser } from "@/lib/auth";
 import { MAX_COPY } from "@/lib/copy-limits";
 import { services } from "@/lib/services";
@@ -73,21 +73,21 @@ const KEY_SHAPE = /^[a-zA-Z0-9][a-zA-Z0-9.\-_]{1,120}$/;
 
 type Row = { key: string; published: string; draft: string };
 
-function rows(): Row[] {
-  return getDb()
+async function rows(): Promise<Row[]> {
+  return (await getDb()
     .prepare("SELECT key, published, draft FROM content")
-    .all() as Row[];
+    .all()) as Row[];
 }
 
-function readPublished(): Copy {
+async function readPublished(): Promise<Copy> {
   const out: Copy = {};
-  for (const row of rows()) if (row.published) out[row.key] = row.published;
+  for (const row of await rows()) if (row.published) out[row.key] = row.published;
   return out;
 }
 
-function readDraft(): Copy {
+async function readDraft(): Promise<Copy> {
   const out: Copy = {};
-  for (const row of rows()) {
+  for (const row of await rows()) {
     const value = row.draft || row.published;
     if (value) out[row.key] = value;
   }
@@ -99,7 +99,7 @@ export const getContent = cache(async (): Promise<Copy> => readPublished());
 export const getDraftContent = cache(async (): Promise<Copy> => readDraft());
 
 /** Reads the store without the request cache, for writes that must return fresh values. */
-export function draftContent(): Copy {
+export async function draftContent(): Promise<Copy> {
   return readDraft();
 }
 
@@ -112,31 +112,31 @@ export async function getEditContent(edit?: string): Promise<Copy> {
   return getContent();
 }
 
-export function pendingChanges(): number {
-  const row = getDb()
+export async function pendingChanges(): Promise<number> {
+  const row = (await getDb()
     .prepare("SELECT COUNT(*) AS n FROM content WHERE draft <> published")
-    .get() as { n: number };
+    .get()) as { n: number };
   return Number(row.n);
 }
 
 /** The lines whose draft differs from the live copy, for the review drawer. */
-export function pendingKeys(): string[] {
+export async function pendingKeys(): Promise<string[]> {
   return (
-    getDb()
+    (await getDb()
       .prepare("SELECT key FROM content WHERE draft <> published ORDER BY key")
-      .all() as Array<{ key: string }>
+      .all()) as Array<{ key: string }>
   ).map((row) => row.key);
 }
 
 /** The live copy, read fresh; the editor diffs drafts against it. */
-export function publishedContent(): Copy {
+export async function publishedContent(): Promise<Copy> {
   return readPublished();
 }
 
-export function lastPublishedAt(): string | null {
-  const row = getDb()
+export async function lastPublishedAt(): Promise<string | null> {
+  const row = (await getDb()
     .prepare("SELECT MAX(published_at) AS at FROM content")
-    .get() as { at: string | null };
+    .get()) as { at: string | null };
   return row.at ?? null;
 }
 
@@ -152,8 +152,8 @@ function placeholders(count: number): string {
 }
 
 /** Keeps the last 50 saved values per line: enough to walk back a session. */
-function pruneRevisions(store: ReturnType<typeof getDb>, key: string): void {
-  store
+async function pruneRevisions(store: Db, key: string): Promise<void> {
+  await store
     .prepare(
       `DELETE FROM content_revisions
        WHERE key = ?
@@ -170,31 +170,31 @@ function pruneRevisions(store: ReturnType<typeof getDb>, key: string): void {
  * keeps the published text for an empty value by design, so removal is a
  * separate operation.
  */
-export function removeLines(keys: string[]): void {
+export async function removeLines(keys: string[]): Promise<void> {
   const store = getDb();
   const del = store.prepare("DELETE FROM content WHERE key = ?");
-  for (const key of keys) del.run(key);
+  for (const key of keys) await del.run(key);
 }
 
 /**
  * One line, written once. Every real change appends a revision so the drawer
  * can show earlier values and restore one.
  */
-function writeLine(
-  store: ReturnType<typeof getDb>,
+async function writeLine(
+  store: Db,
   key: string,
   value: string,
   actor: string,
   now: string
-): string {
-  const existing = store
+): Promise<string> {
+  const existing = (await store
     .prepare("SELECT draft, published FROM content WHERE key = ?")
-    .get(key) as { draft: string; published: string } | undefined;
+    .get(key)) as { draft: string; published: string } | undefined;
   const published = existing?.published ?? "";
   const next = value || published;
   const before = existing?.draft || published;
 
-  store
+  await store
     .prepare(
       `INSERT INTO content (key, draft, published, updated_at)
        VALUES (?, ?, ?, ?)
@@ -203,12 +203,12 @@ function writeLine(
     .run(key, next, published, now);
 
   if (next !== before) {
-    store
+    await store
       .prepare(
         "INSERT INTO content_revisions (key, value, actor, created_at) VALUES (?, ?, ?, ?)"
       )
       .run(key, next, actor, now);
-    pruneRevisions(store, key);
+    await pruneRevisions(store, key);
   }
   return next;
 }
@@ -217,10 +217,10 @@ function writeLine(
  * Writes the given lines as drafts. Any dotted key is accepted: the editor
  * discovers keys from the rendered page, so new copy needs no server change.
  */
-export function saveDraft(
+export async function saveDraft(
   values: Copy,
   actor: string
-): { errors: string[]; stored: Copy } {
+): Promise<{ errors: string[]; stored: Copy }> {
   const store = getDb();
   const now = new Date().toISOString();
   const errors: string[] = [];
@@ -236,11 +236,11 @@ export function saveDraft(
       errors.push(`"${key}": keep it under ${MAX_COPY} characters.`);
       continue;
     }
-    stored[key] = writeLine(store, key, value, actor, now);
+    stored[key] = await writeLine(store, key, value, actor, now);
   }
 
   const count = Object.keys(stored).length;
-  if (count) logAudit(actor, "content.draft", `${count} line${count === 1 ? "" : "s"}`);
+  if (count) await logAudit(actor, "content.draft", `${count} line${count === 1 ? "" : "s"}`);
   return { errors, stored };
 }
 
@@ -248,7 +248,7 @@ export function saveDraft(
  * Publishes every changed line, or only `keys` when the drawer publishes a
  * selection. Returns the keys that actually moved.
  */
-export function publishDraft(actor: string, keys?: string[]): string[] {
+export async function publishDraft(actor: string, keys?: string[]): Promise<string[]> {
   const store = getDb();
   const now = new Date().toISOString();
   const list = keys ? uniqueKeys(keys) : null;
@@ -258,15 +258,15 @@ export function publishDraft(actor: string, keys?: string[]): string[] {
     ? `draft <> published AND key IN (${placeholders(list.length)})`
     : "draft <> published";
   const args = list ?? [];
-  const changed = store
+  const changed = (await store
     .prepare(`SELECT key FROM content WHERE ${where}`)
-    .all(...args) as Array<{ key: string }>;
+    .all(...args)) as Array<{ key: string }>;
   if (!changed.length) return [];
 
-  store
+  await store
     .prepare(`UPDATE content SET published = draft, published_at = ? WHERE ${where}`)
     .run(now, ...args);
-  logAudit(
+  await logAudit(
     actor,
     list ? "content.publish.lines" : "content.publish",
     changed.map((row) => row.key).join(",").slice(0, 500)
@@ -278,7 +278,7 @@ export function publishDraft(actor: string, keys?: string[]): string[] {
  * Drops drafts back to the published copy — all of them, or only `keys` when a
  * single line is reverted.
  */
-export function discardDraft(actor: string, keys?: string[]): string[] {
+export async function discardDraft(actor: string, keys?: string[]): Promise<string[]> {
   const store = getDb();
   const list = keys ? uniqueKeys(keys) : null;
   if (list && list.length === 0) return [];
@@ -287,13 +287,13 @@ export function discardDraft(actor: string, keys?: string[]): string[] {
     ? `draft <> published AND key IN (${placeholders(list.length)})`
     : "draft <> published";
   const args = list ?? [];
-  const changed = store
+  const changed = (await store
     .prepare(`SELECT key FROM content WHERE ${where}`)
-    .all(...args) as Array<{ key: string }>;
+    .all(...args)) as Array<{ key: string }>;
   if (!changed.length) return [];
 
-  store.prepare(`UPDATE content SET draft = published WHERE ${where}`).run(...args);
-  logAudit(
+  await store.prepare(`UPDATE content SET draft = published WHERE ${where}`).run(...args);
+  await logAudit(
     actor,
     list ? "content.discard.lines" : "content.discard",
     changed.map((row) => row.key).join(",").slice(0, 500)
@@ -302,22 +302,28 @@ export function discardDraft(actor: string, keys?: string[]): string[] {
 }
 
 /** Earlier saved values for one line, newest first. */
-export function revisionsFor(key: string, limit = 8): Revision[] {
+export async function revisionsFor(key: string, limit = 8): Promise<Revision[]> {
   if (!KEY_SHAPE.test(key)) return [];
-  return getDb()
+  const found = (await getDb()
     .prepare(
       `SELECT id, value, actor, created_at AS at
        FROM content_revisions WHERE key = ? ORDER BY id DESC LIMIT ?`
     )
-    .all(key, limit) as Revision[];
+    .all(key, limit)) as Revision[];
+  return found.map((row) => ({
+    id: Number(row.id),
+    value: String(row.value),
+    actor: String(row.actor),
+    at: String(row.at),
+  }));
 }
 
 /** Puts one earlier value back into the draft; publishing stays the editor's call. */
-export function restoreRevision(key: string, id: number, actor: string): string | null {
+export async function restoreRevision(key: string, id: number, actor: string): Promise<string | null> {
   if (!KEY_SHAPE.test(key)) return null;
-  const row = getDb()
+  const row = (await getDb()
     .prepare("SELECT value FROM content_revisions WHERE id = ? AND key = ?")
-    .get(id, key) as { value: string } | undefined;
+    .get(id, key)) as { value: string } | undefined;
   if (!row) return null;
   return writeLine(getDb(), key, row.value, actor, new Date().toISOString());
 }

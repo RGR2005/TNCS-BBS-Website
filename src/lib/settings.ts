@@ -31,8 +31,8 @@ export {
   telHref,
 } from "@/lib/settings-shared";
 
-export function getSettings(): SiteSettings {
-  const rows = getDb().prepare("SELECT key, value FROM settings").all() as Array<{
+export async function getSettings(): Promise<SiteSettings> {
+  const rows = (await getDb().prepare("SELECT key, value FROM settings").all()) as Array<{
     key: string;
     value: string;
   }>;
@@ -46,17 +46,17 @@ export function getSettings(): SiteSettings {
 }
 
 /** When anything was last saved, so the form can be rebuilt after a save. */
-export function settingsStamp(): string {
-  const row = getDb()
+export async function settingsStamp(): Promise<string> {
+  const row = (await getDb()
     .prepare("SELECT MAX(updated_at) AS at FROM settings")
-    .get() as { at?: string } | undefined;
+    .get()) as { at?: string } | undefined;
   return row?.at ?? "none";
 }
 
-export function saveSettings(
+export async function saveSettings(
   values: Partial<Record<keyof SiteSettings, string>>,
   actor: string
-): { errors: string[]; invalid?: string } {
+): Promise<{ errors: string[]; invalid?: string }> {
   const store = getDb();
   const now = new Date().toISOString();
   const errors: string[] = [];
@@ -72,7 +72,7 @@ export function saveSettings(
       invalid = invalid ?? field.key;
       continue;
     }
-    store
+    await store
       .prepare(
         `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
@@ -80,7 +80,7 @@ export function saveSettings(
       .run(field.key, value, now);
   }
 
-  logAudit(actor, "settings.update", Object.keys(values).join(","));
+  await logAudit(actor, "settings.update", Object.keys(values).join(","));
   return { errors, invalid };
 }
 
@@ -88,8 +88,8 @@ export function saveSettings(
  * Settings as the public site needs them: addresses turned into links, and
  * only the social profiles that were actually filled in.
  */
-export function siteProfile(): SiteProfile {
-  const settings = getSettings();
+export async function siteProfile(): Promise<SiteProfile> {
+  const settings = await getSettings();
   const socials: SocialLink[] = [];
   const pairs: Array<[SocialLink["id"], string, string]> = [
     ["instagram", "Instagram", settings.instagram],
@@ -130,12 +130,12 @@ export function siteProfile(): SiteProfile {
  * and duplicates of the primary are dropped, and one bad row refuses the whole
  * save so the form never half-applies a list.
  */
-export function saveExtraContacts(
+export async function saveExtraContacts(
   kind: "phone" | "email",
   entries: ContactEntry[],
   primary: string,
   actor: string
-): string[] {
+): Promise<string[]> {
   const errors: string[] = [];
   const seen = new Set<string>();
   if (primary.trim()) {
@@ -156,12 +156,12 @@ export function saveExtraContacts(
     clean.push({ label: entry.label.trim().slice(0, 32), value });
   }
   if (errors.length) return errors;
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
     )
     .run(kind === "phone" ? "extraPhones" : "extraEmails", JSON.stringify(clean), new Date().toISOString());
-  logAudit(actor, "settings.contact-extras", `${kind}:${clean.length}`);
+  await logAudit(actor, "settings.contact-extras", `${kind}:${clean.length}`);
   return [];
 }

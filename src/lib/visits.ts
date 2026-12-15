@@ -1,4 +1,4 @@
-import { getDb } from "@/lib/db";
+import { getDb, type Db } from "@/lib/db";
 import {
   hashIp,
   readAgent,
@@ -68,9 +68,9 @@ export async function recordVisit(input: TrackInput, headers: Headers): Promise<
 
   const path = cleanPath(input.path);
   const at = nowIso();
-  const known = db
+  const known = (await db
     .prepare("SELECT session_id, started_at, pages FROM visits WHERE session_id = ?")
-    .get(sessionId) as { session_id: string; started_at: string; pages: number } | undefined;
+    .get(sessionId)) as { session_id: string; started_at: string; pages: number } | undefined;
 
   if (input.event === "view") {
     const title = cleanText(input.title, 160);
@@ -90,49 +90,53 @@ export async function recordVisit(input: TrackInput, headers: Headers): Promise<
       } catch {
         /* a malformed query string just leaves the referrer's own tags */
       }
-      db.prepare(
-        `INSERT INTO visits (session_id, visitor_id, started_at, last_seen, entry_path, exit_path,
-           pages, seconds, scroll, referrer, ref_host, utm_source, utm_medium, utm_campaign,
-           country, region, city, device, browser, os, language, timezone, screen, ip_hash, ua)
-         VALUES (?, ?, ?, ?, ?, ?, 1, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(session_id) DO NOTHING`,
-      ).run(
-        sessionId,
-        visitorId,
-        at,
-        at,
-        path,
-        path,
-        ref.referrer,
-        ref.refHost,
-        ref.utmSource,
-        ref.utmMedium,
-        ref.utmCampaign,
-        location.country,
-        location.region,
-        location.city,
-        agent.device,
-        agent.browser,
-        agent.os,
-        cleanText(input.language, 24),
-        cleanText(input.timezone, 64),
-        cleanText(input.screen, 16),
-        ipHash,
-        ua.slice(0, 300),
-      );
+      await db
+        .prepare(
+          `INSERT INTO visits (session_id, visitor_id, started_at, last_seen, entry_path, exit_path,
+             pages, seconds, scroll, referrer, ref_host, utm_source, utm_medium, utm_campaign,
+             country, region, city, device, browser, os, language, timezone, screen, ip_hash, ua)
+           VALUES (?, ?, ?, ?, ?, ?, 1, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(session_id) DO NOTHING`,
+        )
+        .run(
+          sessionId,
+          visitorId,
+          at,
+          at,
+          path,
+          path,
+          ref.referrer,
+          ref.refHost,
+          ref.utmSource,
+          ref.utmMedium,
+          ref.utmCampaign,
+          location.country,
+          location.region,
+          location.city,
+          agent.device,
+          agent.browser,
+          agent.os,
+          cleanText(input.language, 24),
+          cleanText(input.timezone, 64),
+          cleanText(input.screen, 16),
+          ipHash,
+          ua.slice(0, 300),
+        );
     } else {
-      db.prepare(
-        `UPDATE visits SET pages = pages + 1, last_seen = ?, exit_path = ?, visitor_id = ? WHERE session_id = ?`,
-      ).run(at, path, visitorId, sessionId);
+      await db
+        .prepare(
+          `UPDATE visits SET pages = pages + 1, last_seen = ?, exit_path = ?, visitor_id = ? WHERE session_id = ?`,
+        )
+        .run(at, path, visitorId, sessionId);
     }
 
-    const lastPage = db
+    const lastPage = (await db
       .prepare("SELECT id, path FROM visit_pages WHERE session_id = ? ORDER BY id DESC LIMIT 1")
-      .get(sessionId) as { id: number; path: string } | undefined;
+      .get(sessionId)) as { id: number; path: string } | undefined;
     if (!lastPage || lastPage.path !== path) {
-      db.prepare(
-        "INSERT INTO visit_pages (session_id, path, title, entered_at) VALUES (?, ?, ?, ?)",
-      ).run(sessionId, path, title, at);
+      await db
+        .prepare("INSERT INTO visit_pages (session_id, path, title, entered_at) VALUES (?, ?, ?, ?)")
+        .run(sessionId, path, title, at);
     }
     return;
   }
@@ -141,31 +145,35 @@ export async function recordVisit(input: TrackInput, headers: Headers): Promise<
   const seconds = clampInt(input.seconds, 86400);
   const total = Math.max(seconds, clampInt(input.total, 86400));
   const scroll = Math.min(100, clampInt(input.scroll, 100));
-  db.prepare(
-    `UPDATE visits SET last_seen = ?, seconds = MAX(seconds, ?), scroll = MAX(scroll, ?) WHERE session_id = ?`,
-  ).run(at, total, scroll, sessionId);
-  const lastPage = db
+  await db
+    .prepare(
+      `UPDATE visits SET last_seen = ?, seconds = MAX(seconds, ?), scroll = MAX(scroll, ?) WHERE session_id = ?`,
+    )
+    .run(at, total, scroll, sessionId);
+  const lastPage = (await db
     .prepare("SELECT id FROM visit_pages WHERE session_id = ? ORDER BY id DESC LIMIT 1")
-    .get(sessionId) as { id: number } | undefined;
+    .get(sessionId)) as { id: number } | undefined;
   if (lastPage) {
-    db.prepare(
-      "UPDATE visit_pages SET seconds = MAX(seconds, ?), scroll = MAX(scroll, ?) WHERE id = ?",
-    ).run(seconds, scroll, lastPage.id);
+    await db
+      .prepare("UPDATE visit_pages SET seconds = MAX(seconds, ?), scroll = MAX(scroll, ?) WHERE id = ?")
+      .run(seconds, scroll, lastPage.id);
   }
 }
 
 let lastPrune = 0;
 
-/** Drops old visits at most once an hour, on the write path. */
-export function pruneOldVisits(): void {
+/** Drops old visits at most once an hour, on the write path. Never throws. */
+export async function pruneOldVisits(): Promise<void> {
   const now = Date.now();
   if (now - lastPrune < 36e5) return;
   lastPrune = now;
   const cutoff = new Date(now - KEEP_DAYS * 864e5).toISOString();
   try {
     const db = getDb();
-    db.prepare("DELETE FROM visit_pages WHERE session_id IN (SELECT session_id FROM visits WHERE started_at < ?)").run(cutoff);
-    db.prepare("DELETE FROM visits WHERE started_at < ?").run(cutoff);
+    await db
+      .prepare("DELETE FROM visit_pages WHERE session_id IN (SELECT session_id FROM visits WHERE started_at < ?)")
+      .run(cutoff);
+    await db.prepare("DELETE FROM visits WHERE started_at < ?").run(cutoff);
   } catch {
     /* a prune must never fail a visit */
   }
@@ -245,41 +253,119 @@ function sinceIso(days: number): string {
   return d.toISOString();
 }
 
-function group(
-  db: ReturnType<typeof getDb>,
-  sql: string,
-  params: (string | number)[] = [],
-): Bucket[] {
-  return (db.prepare(sql).all(...params) as { key: string | null; count: number; extra?: number }[])
+async function group(db: Db, sql: string, params: (string | number)[] = []): Promise<Bucket[]> {
+  return ((await db.prepare(sql).all(...params)) as { key: string | null; count: number; extra?: number }[])
     .filter((row) => (row.key ?? "") !== "")
-    .map((row) => ({ key: String(row.key), label: String(row.key), count: Number(row.count), extra: row.extra }));
+    .map((row) => ({
+      key: String(row.key),
+      label: String(row.key),
+      count: Number(row.count),
+      extra: row.extra === null || row.extra === undefined ? undefined : Number(row.extra),
+    }));
 }
 
-export function visitSummary(days: RangeDays): VisitSummary {
+export async function visitSummary(days: RangeDays): Promise<VisitSummary> {
   const db = getDb();
   const since = sinceIso(days);
   const liveSince = new Date(Date.now() - 5 * 60e3).toISOString();
+  const today = new Date().toISOString().slice(0, 10);
 
-  const totals = db
-    .prepare(
-      `SELECT COUNT(*) AS sessions, COUNT(DISTINCT visitor_id) AS visitors, COALESCE(SUM(pages), 0) AS pageviews,
-              COALESCE(AVG(NULLIF(seconds, 0)), 0) AS avg_seconds,
-              COALESCE(SUM(CASE WHEN pages <= 1 THEN 1 ELSE 0 END), 0) AS bounced
-       FROM visits WHERE started_at >= ?`,
-    )
-    .get(since) as { sessions: number; visitors: number; pageviews: number; avg_seconds: number; bounced: number };
-
-  const live = (
-    db.prepare("SELECT COUNT(*) AS n FROM visits WHERE last_seen >= ?").get(liveSince) as { n: number }
-  ).n;
-
-  const daily = db
-    .prepare(
-      `SELECT substr(started_at, 1, 10) AS day, COUNT(*) AS sessions,
-              COALESCE(SUM(pages), 0) AS pageviews, COUNT(DISTINCT visitor_id) AS visitors
-       FROM visits WHERE started_at >= ? GROUP BY day`,
-    )
-    .all(since) as { day: string; sessions: number; pageviews: number; visitors: number }[];
+  // Independent reads, sent together: online each one is a network round trip.
+  const [
+    totals,
+    liveRow,
+    daily,
+    hourRows,
+    countries,
+    cities,
+    devices,
+    browsers,
+    systems,
+    languages,
+    pages,
+    entries,
+    referrers,
+    campaigns,
+  ] = await Promise.all([
+    db
+      .prepare(
+        `SELECT COUNT(*) AS sessions, COUNT(DISTINCT visitor_id) AS visitors, COALESCE(SUM(pages), 0) AS pageviews,
+                COALESCE(AVG(NULLIF(seconds, 0)), 0) AS avg_seconds,
+                COALESCE(SUM(CASE WHEN pages <= 1 THEN 1 ELSE 0 END), 0) AS bounced
+         FROM visits WHERE started_at >= ?`,
+      )
+      .get(since) as Promise<{ sessions: number; visitors: number; pageviews: number; avg_seconds: number; bounced: number }>,
+    db.prepare("SELECT COUNT(*) AS n FROM visits WHERE last_seen >= ?").get(liveSince) as Promise<{ n: number }>,
+    db
+      .prepare(
+        `SELECT substr(started_at, 1, 10) AS day, COUNT(*) AS sessions,
+                COALESCE(SUM(pages), 0) AS pageviews, COUNT(DISTINCT visitor_id) AS visitors
+         FROM visits WHERE started_at >= ? GROUP BY day`,
+      )
+      .all(since) as Promise<{ day: string; sessions: number; pageviews: number; visitors: number }[]>,
+    db
+      .prepare(
+        `SELECT CAST(substr(entered_at, 12, 2) AS INTEGER) AS hour, COUNT(*) AS n
+         FROM visit_pages WHERE substr(entered_at, 1, 10) = ? GROUP BY hour`,
+      )
+      .all(today) as Promise<{ hour: number; n: number }[]>,
+    group(
+      db,
+      `SELECT country AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? GROUP BY country ORDER BY count DESC LIMIT 12`,
+      [since],
+    ),
+    group(
+      db,
+      `SELECT city || CASE WHEN region <> '' THEN ', ' || region ELSE '' END || CASE WHEN country <> '' THEN ' · ' || country ELSE '' END AS key,
+              COUNT(*) AS count
+       FROM visits WHERE started_at >= ? AND city <> '' GROUP BY city, region, country ORDER BY count DESC LIMIT 10`,
+      [since],
+    ),
+    group(
+      db,
+      "SELECT device AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? GROUP BY device ORDER BY count DESC",
+      [since],
+    ),
+    group(
+      db,
+      "SELECT browser AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? GROUP BY browser ORDER BY count DESC LIMIT 8",
+      [since],
+    ),
+    group(
+      db,
+      "SELECT os AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? GROUP BY os ORDER BY count DESC LIMIT 8",
+      [since],
+    ),
+    group(
+      db,
+      "SELECT language AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? AND language <> '' GROUP BY language ORDER BY count DESC LIMIT 8",
+      [since],
+    ),
+    group(
+      db,
+      `SELECT path AS key, COUNT(*) AS count, CAST(AVG(NULLIF(seconds, 0)) AS INTEGER) AS extra
+       FROM visit_pages WHERE entered_at >= ? GROUP BY path ORDER BY count DESC LIMIT 12`,
+      [since],
+    ),
+    group(
+      db,
+      "SELECT entry_path AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? GROUP BY entry_path ORDER BY count DESC LIMIT 8",
+      [since],
+    ),
+    group(
+      db,
+      `SELECT CASE WHEN ref_host = '' THEN 'Direct / none' ELSE ref_host END AS key, COUNT(*) AS count
+       FROM visits WHERE started_at >= ? GROUP BY key ORDER BY count DESC LIMIT 10`,
+      [since],
+    ),
+    group(
+      db,
+      `SELECT utm_source || CASE WHEN utm_campaign <> '' THEN ' / ' || utm_campaign ELSE '' END AS key,
+              COUNT(*) AS count
+       FROM visits WHERE started_at >= ? AND utm_source <> '' GROUP BY utm_source, utm_campaign ORDER BY count DESC LIMIT 8`,
+      [since],
+    ),
+  ]);
 
   const byDay = new Map(daily.map((d) => [d.day, d]));
   const points: DayPoint[] = [];
@@ -290,86 +376,34 @@ export function visitSummary(days: RangeDays): VisitSummary {
     const row = byDay.get(key);
     points.push({
       day: key,
-      sessions: row?.sessions ?? 0,
-      pageviews: row?.pageviews ?? 0,
-      visitors: row?.visitors ?? 0,
+      sessions: Number(row?.sessions ?? 0),
+      pageviews: Number(row?.pageviews ?? 0),
+      visitors: Number(row?.visitors ?? 0),
     });
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-  const hourRows = db
-    .prepare(
-      `SELECT CAST(substr(entered_at, 12, 2) AS INTEGER) AS hour, COUNT(*) AS n
-       FROM visit_pages WHERE substr(entered_at, 1, 10) = ? GROUP BY hour`,
-    )
-    .all(today) as { hour: number; n: number }[];
-  const hours = Array.from({ length: 24 }, (_, h) => hourRows.find((r) => r.hour === h)?.n ?? 0);
+  const hours = Array.from({ length: 24 }, (_, h) => Number(hourRows.find((r) => Number(r.hour) === h)?.n ?? 0));
+  const sessions = Number(totals.sessions);
 
   return {
-    sessions: totals.sessions,
-    visitors: totals.visitors,
-    pageviews: totals.pageviews,
-    avgSeconds: Math.round(totals.avg_seconds),
-    bounce: totals.sessions ? Math.round((totals.bounced / totals.sessions) * 100) : 0,
-    live,
+    sessions,
+    visitors: Number(totals.visitors),
+    pageviews: Number(totals.pageviews),
+    avgSeconds: Math.round(Number(totals.avg_seconds)),
+    bounce: sessions ? Math.round((Number(totals.bounced) / sessions) * 100) : 0,
+    live: Number(liveRow.n),
     days: points,
     hours,
-    countries: group(
-      db,
-      `SELECT country AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? GROUP BY country ORDER BY count DESC LIMIT 12`,
-      [since],
-    ),
-    cities: group(
-      db,
-      `SELECT city || CASE WHEN region <> '' THEN ', ' || region ELSE '' END || CASE WHEN country <> '' THEN ' · ' || country ELSE '' END AS key,
-              COUNT(*) AS count
-       FROM visits WHERE started_at >= ? AND city <> '' GROUP BY city, region, country ORDER BY count DESC LIMIT 10`,
-      [since],
-    ),
-    devices: group(
-      db,
-      "SELECT device AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? GROUP BY device ORDER BY count DESC",
-      [since],
-    ),
-    browsers: group(
-      db,
-      "SELECT browser AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? GROUP BY browser ORDER BY count DESC LIMIT 8",
-      [since],
-    ),
-    systems: group(
-      db,
-      "SELECT os AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? GROUP BY os ORDER BY count DESC LIMIT 8",
-      [since],
-    ),
-    languages: group(
-      db,
-      "SELECT language AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? AND language <> '' GROUP BY language ORDER BY count DESC LIMIT 8",
-      [since],
-    ),
-    pages: group(
-      db,
-      `SELECT path AS key, COUNT(*) AS count, CAST(AVG(NULLIF(seconds, 0)) AS INTEGER) AS extra
-       FROM visit_pages WHERE entered_at >= ? GROUP BY path ORDER BY count DESC LIMIT 12`,
-      [since],
-    ),
-    entries: group(
-      db,
-      "SELECT entry_path AS key, COUNT(*) AS count FROM visits WHERE started_at >= ? GROUP BY entry_path ORDER BY count DESC LIMIT 8",
-      [since],
-    ),
-    referrers: group(
-      db,
-      `SELECT CASE WHEN ref_host = '' THEN 'Direct / none' ELSE ref_host END AS key, COUNT(*) AS count
-       FROM visits WHERE started_at >= ? GROUP BY key ORDER BY count DESC LIMIT 10`,
-      [since],
-    ),
-    campaigns: group(
-      db,
-      `SELECT utm_source || CASE WHEN utm_campaign <> '' THEN ' / ' || utm_campaign ELSE '' END AS key,
-              COUNT(*) AS count
-       FROM visits WHERE started_at >= ? AND utm_source <> '' GROUP BY utm_source, utm_campaign ORDER BY count DESC LIMIT 8`,
-      [since],
-    ),
+    countries,
+    cities,
+    devices,
+    browsers,
+    systems,
+    languages,
+    pages,
+    entries,
+    referrers,
+    campaigns,
   };
 }
 
@@ -401,25 +435,27 @@ function sessionFromRow(row: Record<string, unknown>): SessionRow {
   };
 }
 
-export function recentSessions(days: RangeDays, limit = 40, liveOnly = false): SessionRow[] {
+export async function recentSessions(days: RangeDays, limit = 40, liveOnly = false): Promise<SessionRow[]> {
   const db = getDb();
   const since = liveOnly ? new Date(Date.now() - 30 * 60e3).toISOString() : sinceIso(days);
   const column = liveOnly ? "last_seen" : "started_at";
-  const rows = db
+  const rows = (await db
     .prepare(`SELECT * FROM visits WHERE ${column} >= ? ORDER BY ${column} DESC LIMIT ?`)
-    .all(since, limit) as Record<string, unknown>[];
+    .all(since, limit)) as Record<string, unknown>[];
   return rows.map(sessionFromRow);
 }
 
-export function sessionDetail(sessionId: string): { session: SessionRow; pages: PageRow[] } | null {
+export async function sessionDetail(
+  sessionId: string
+): Promise<{ session: SessionRow; pages: PageRow[] } | null> {
   const db = getDb();
-  const row = db
+  const row = (await db
     .prepare("SELECT * FROM visits WHERE session_id = ?")
-    .get(sessionId) as Record<string, unknown> | undefined;
+    .get(sessionId)) as Record<string, unknown> | undefined;
   if (!row) return null;
-  const pages = db
+  const pages = (await db
     .prepare("SELECT path, title, entered_at, seconds, scroll FROM visit_pages WHERE session_id = ? ORDER BY id ASC")
-    .all(sessionId) as { path: string; title: string; entered_at: string; seconds: number; scroll: number }[];
+    .all(sessionId)) as { path: string; title: string; entered_at: string; seconds: number; scroll: number }[];
   return {
     session: sessionFromRow(row),
     pages: pages.map((p) => ({
@@ -432,23 +468,24 @@ export function sessionDetail(sessionId: string): { session: SessionRow; pages: 
   };
 }
 
-export function visitorSessions(visitorId: string, limit = 8): SessionRow[] {
+export async function visitorSessions(visitorId: string, limit = 8): Promise<SessionRow[]> {
   const db = getDb();
-  const rows = db
+  const rows = (await db
     .prepare("SELECT * FROM visits WHERE visitor_id = ? ORDER BY started_at DESC LIMIT ?")
-    .all(visitorId, limit) as Record<string, unknown>[];
+    .all(visitorId, limit)) as Record<string, unknown>[];
   return rows.map(sessionFromRow);
 }
 
-export function exportVisits(days: RangeDays): string[][] {  const db = getDb();
-  const rows = db
+export async function exportVisits(days: RangeDays): Promise<string[][]> {
+  const db = getDb();
+  const rows = (await db
     .prepare(
       `SELECT started_at, last_seen, entry_path, exit_path, pages, seconds, scroll, ref_host,
               utm_source, utm_medium, utm_campaign, country, region, city, device, browser, os,
               language, timezone, screen, visitor_id, session_id
        FROM visits WHERE started_at >= ? ORDER BY started_at DESC`,
     )
-    .all(sinceIso(days)) as Record<string, string | number>[];
+    .all(sinceIso(days))) as Record<string, string | number>[];
   const header = [
     "started_at", "last_seen", "entry_path", "exit_path", "pages", "seconds", "scroll_pct",
     "referrer_host", "utm_source", "utm_medium", "utm_campaign", "country", "region", "city",
@@ -458,16 +495,20 @@ export function exportVisits(days: RangeDays): string[][] {  const db = getDb();
   return [header, ...rows.map((row) => keys.map((k) => String(row[k] ?? "")))];
 }
 
-export function clearVisits(beforeDays = 0): number {
+export async function clearVisits(beforeDays = 0): Promise<number> {
   const db = getDb();
   if (beforeDays <= 0) {
-    const count = (db.prepare("SELECT COUNT(*) AS n FROM visits").get() as { n: number }).n;
-    db.exec("DELETE FROM visit_pages; DELETE FROM visits; DELETE FROM visit_geo;");
+    const count = Number(((await db.prepare("SELECT COUNT(*) AS n FROM visits").get()) as { n: number }).n);
+    await db.exec("DELETE FROM visit_pages; DELETE FROM visits; DELETE FROM visit_geo;");
     return count;
   }
   const cutoff = new Date(Date.now() - beforeDays * 864e5).toISOString();
-  const count = (db.prepare("SELECT COUNT(*) AS n FROM visits WHERE started_at < ?").get(cutoff) as { n: number }).n;
-  db.prepare("DELETE FROM visit_pages WHERE session_id IN (SELECT session_id FROM visits WHERE started_at < ?)").run(cutoff);
-  db.prepare("DELETE FROM visits WHERE started_at < ?").run(cutoff);
+  const count = Number(
+    ((await db.prepare("SELECT COUNT(*) AS n FROM visits WHERE started_at < ?").get(cutoff)) as { n: number }).n
+  );
+  await db
+    .prepare("DELETE FROM visit_pages WHERE session_id IN (SELECT session_id FROM visits WHERE started_at < ?)")
+    .run(cutoff);
+  await db.prepare("DELETE FROM visits WHERE started_at < ?").run(cutoff);
   return count;
 }

@@ -61,12 +61,34 @@ function fromHeaders(headers: Headers): Location | null {
     };
   }
   const cfCountry = headers.get("cf-ipcountry");
-  if (cfCountry) {
+  if (cfCountry && cfCountry !== "XX" && cfCountry !== "T1") {
     return {
       country: cfCountry.toUpperCase().slice(0, 2),
       region: clean(headers.get("cf-region")),
       city: clean(headers.get("cf-ipcity")),
     };
+  }
+  // Netlify passes its own lookup as base64 JSON. It comes after Cloudflare on
+  // purpose: behind the Cloudflare proxy it would describe Cloudflare's edge.
+  const netlifyGeo = headers.get("x-nf-geo");
+  if (netlifyGeo) {
+    try {
+      const geo = JSON.parse(Buffer.from(netlifyGeo, "base64").toString("utf8")) as {
+        city?: string;
+        country?: { code?: string };
+        subdivision?: { code?: string; name?: string };
+      };
+      const code = (geo.country?.code ?? "").toUpperCase();
+      if (code.length === 2) {
+        return {
+          country: code,
+          region: clean(geo.subdivision?.name ?? geo.subdivision?.code),
+          city: clean(geo.city),
+        };
+      }
+    } catch {
+      /* unreadable header: fall through to the lookup service */
+    }
   }
   return null;
 }
@@ -121,9 +143,9 @@ export async function resolveLocation(
   if (!ip || isPrivateIp(ip)) return LOCAL;
 
   const db = getDb();
-  const cached = db
+  const cached = (await db
     .prepare("SELECT country, region, city, at FROM visit_geo WHERE ip_hash = ?")
-    .get(ipHash) as { country: string; region: string; city: string; at: string } | undefined;
+    .get(ipHash)) as { country: string; region: string; city: string; at: string } | undefined;
   if (cached) {
     const ageMs = Date.now() - Date.parse(cached.at);
     if (cached.country && ageMs < CACHE_DAYS * 864e5) {
@@ -139,11 +161,13 @@ export async function resolveLocation(
     failedAt.set(ipHash, Date.now());
     return EMPTY;
   }
-  db.prepare(
-    `INSERT INTO visit_geo (ip_hash, country, region, city, at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(ip_hash) DO UPDATE SET country = excluded.country, region = excluded.region,
-       city = excluded.city, at = excluded.at`,
-  ).run(ipHash, found.country, found.region, found.city, new Date().toISOString());
+  await db
+    .prepare(
+      `INSERT INTO visit_geo (ip_hash, country, region, city, at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(ip_hash) DO UPDATE SET country = excluded.country, region = excluded.region,
+         city = excluded.city, at = excluded.at`,
+    )
+    .run(ipHash, found.country, found.region, found.city, new Date().toISOString());
   return found;
 }
 

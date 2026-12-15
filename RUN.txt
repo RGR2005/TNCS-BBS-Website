@@ -94,6 +94,11 @@ from the code defaults instead, move the file away and restart.
 It also holds the mail credentials you saved on /admin/mail, so keep this
 folder private.
 
+The live site uses a Turso database instead of this file. When
+TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are set (for example in
+.env.local, which is not in Git), `npm run dev` reads and writes the live
+Turso database. See DEPLOY-FREE.md.
+
 
 7. PAGES
 --------
@@ -122,6 +127,9 @@ folder private.
 
 9. DEPLOY
 ---------
+
+The live site runs on Netlify (free) with a Turso database; the steps are
+in DEPLOY-FREE.md.
 
 Any Node host (VPS, Railway, Render, a server of your own):
 

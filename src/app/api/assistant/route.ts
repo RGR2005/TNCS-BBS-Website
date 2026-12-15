@@ -50,7 +50,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const profile = siteProfile();
+  const profile = await siteProfile();
   const reply = answerQuestion(message, { email: profile.email, phone: profile.phone });
 
   return NextResponse.json(reply, {

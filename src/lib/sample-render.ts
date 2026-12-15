@@ -1,7 +1,14 @@
-import { readFile } from "node:fs/promises";
-import { resolve, sep } from "node:path";
 import sharp from "sharp";
-import { getFolder, getMedia, isImage, listFolders, listPublishedMedia, publishedFolders } from "@/lib/media";
+import {
+  getMedia,
+  isImage,
+  listFolders,
+  listPublishedMedia,
+  publishedFolders,
+  type Folder,
+  type MediaFile,
+} from "@/lib/media";
+import { readStoredFile } from "@/lib/storage";
 
 /**
  * Watermarked sample images. The live server serves them from
@@ -11,7 +18,6 @@ import { getFolder, getMedia, isImage, listFolders, listPublishedMedia, publishe
 
 export type SampleVariant = "preview" | "full";
 
-const PUBLIC_ROOT = resolve("public");
 const CACHE_LIMIT = 48;
 const CACHE_TTL = 10 * 60 * 1000;
 const cache = new Map<string, { body: Buffer; at: number }>();
@@ -33,18 +39,21 @@ const STAMP = `<svg xmlns="http://www.w3.org/2000/svg" width="352" height="64">
   <text x="22" y="47" fill="#F4F1EA" opacity="0.7" font-family="Helvetica, Arial, sans-serif" font-size="10" letter-spacing="1.4">VIEW ONLY — NOT FOR CONSTRUCTION</text>
 </svg>`;
 
-function insidePublic(path: string): string | null {
-  if (!path.startsWith("/")) return null;
-  const full = resolve(PUBLIC_ROOT, `.${path}`);
-  return full.startsWith(PUBLIC_ROOT + sep) ? full : null;
+/** A stored public path such as "/uploads/2026-12/sheet.png", or null if it is not one. */
+function publicPath(path: string): string | null {
+  const clean = path.split("?")[0];
+  if (!clean.startsWith("/") || clean.includes("..") || clean.includes("\\")) return null;
+  return clean;
 }
 
+/** `source` is the file's public path; the bytes come from local disk or online storage. */
 export async function renderSample(source: string, variant: SampleVariant): Promise<Buffer | null> {
   const key = `${source}|${variant}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL) return hit.body;
   try {
-    const input = await readFile(source);
+    const input = await readStoredFile(source);
+    if (!input) return null;
     const width = variant === "preview" ? 1400 : 3000;
     const pipeline = sharp(input, { failOn: "none" })
       .rotate()
@@ -66,50 +75,57 @@ export async function renderSample(source: string, variant: SampleVariant): Prom
   }
 }
 
-function folderIsPublished(id: number): boolean {
-  return publishedFolders(listFolders()).some((item) => item.id === id);
+async function publishedFolder(id: number): Promise<Folder | null> {
+  return publishedFolders(await listFolders()).find((item) => item.id === id) ?? null;
+}
+
+/** A published library file, or null. */
+async function mediaById(id: number): Promise<MediaFile | null> {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const file = await getMedia(id);
+  return file?.published ? file : null;
 }
 
 /**
  * Maps a request key (["cover", folderId, variant] or [fileId, variant]) to the
- * file on disk, applying the same publish checks for both the API and the export.
+ * stored file, applying the same publish checks for both the API and the export.
  */
-export function resolveSample(key: string[]): { source: string; name: string; variant: SampleVariant } | null {
+export async function resolveSample(
+  key: string[]
+): Promise<{ source: string; name: string; variant: SampleVariant } | null> {
   const [first, second, third] = key;
   const variant = first === "cover" ? third : second;
   if (variant !== "preview" && variant !== "full") return null;
 
   if (first === "cover") {
-    const folder = getFolder(Number(second));
-    if (!folder || !folderIsPublished(folder.id)) return null;
-    const source = insidePublic(folder.coverPath);
+    const folder = await publishedFolder(Number(second));
+    if (!folder) return null;
+    const source = publicPath(folder.coverPath);
     if (!source) return null;
     return { source, name: `${folder.slug || "sample"}-cover.webp`, variant };
   }
 
-  const file = getMedia(Number(first));
+  const file = await mediaById(Number(first));
   const hasPreview = variant === "preview" && !!file?.previewPath;
-  if (!file || !file.published || (!hasPreview && !isImage(file.mime))) return null;
-  if (file.folderId !== null) {
-    const folder = getFolder(file.folderId);
-    if (!folder || !folderIsPublished(folder.id)) return null;
-  }
+  if (!file || (!hasPreview && !isImage(file.mime))) return null;
+  if (file.folderId !== null && !(await publishedFolder(file.folderId))) return null;
   const path = variant === "preview" && file.previewPath ? file.previewPath : file.path;
-  const source = insidePublic(path);
+  const source = publicPath(path);
   if (!source) return null;
   const stem = (file.sheetNo || file.name || "sample").replace(/[^a-zA-Z0-9._-]+/g, "-");
   return { source, name: `${stem}-sample.webp`, variant };
 }
 
 /** Every key the public pages can link to, for the static export. */
-export function publishedSampleKeys(): string[][] {
+export async function publishedSampleKeys(): Promise<string[][]> {
   const keys: string[][] = [];
-  for (const folder of publishedFolders(listFolders())) {
+  for (const folder of publishedFolders(await listFolders())) {
     if (folder.coverPath) keys.push(["cover", String(folder.id), "preview"]);
-    for (const file of listPublishedMedia(folder.id)) {
+    for (const file of await listPublishedMedia(folder.id)) {
       if (file.previewPath || isImage(file.mime)) keys.push([String(file.id), "preview"]);
       if (isImage(file.mime) && file.mime !== "application/pdf") keys.push([String(file.id), "full"]);
     }
   }
-  return keys.filter((key) => resolveSample(key) !== null);
+  const checked = await Promise.all(keys.map(async (key) => ((await resolveSample(key)) ? key : null)));
+  return checked.filter((key): key is string[] => key !== null);
 }

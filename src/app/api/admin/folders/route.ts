@@ -31,44 +31,34 @@ export async function POST(request: Request): Promise<Response> {
   const cover = form.get("cover");
   const hasCover = cover instanceof File && cover.size > 0;
   const requestedCategory = Number(form.get("categoryId") ?? 0) || 0;
-  const categoryId = listCategories().some((category) => category.id === requestedCategory)
+  const categoryId = (await listCategories()).some((category) => category.id === requestedCategory)
     ? requestedCategory
     : 0;
 
+  /** Stores the uploaded cover and its 1400 px preview; returns the path to show. */
+  const storeCover = async (file: File): Promise<string> => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const path = await saveFolderCover({ name: file.name, bytes, mime: file.type }, user.email);
+    const preview = await makePreview({ path, mime: file.type }, bytes);
+    return preview || path;
+  };
+
   try {
     if (folderId) {
-      const folder = getFolder(folderId);
+      const folder = await getFolder(folderId);
       if (!folder) return flash(backTo("/admin/files"), "error", "That folder no longer exists.");
       if (!hasCover) {
         return flash(backTo(`/admin/files/${folderId}`), "error", "Choose a cover image first.");
       }
-      const path = saveFolderCover(
-        {
-          name: (cover as File).name,
-          bytes: new Uint8Array(await (cover as File).arrayBuffer()),
-          mime: (cover as File).type,
-        },
-        user.email
-      );
-      const preview = await makePreview({ path, mime: (cover as File).type });
-      setFolderCover(folderId, preview || path, user.email);
+      await setFolderCover(folderId, await storeCover(cover as File), user.email);
       revalidatePath("/", "layout");
       return flash(backTo(`/admin/files/${folderId}`), "ok", "Cover image updated.");
     }
 
     if (!name) return flash(backTo("/admin/files"), "error", "Give the folder a name first.");
-    const id = createFolder(name, parentId, user.email, categoryId);
+    const id = await createFolder(name, parentId, user.email, categoryId);
     if (hasCover) {
-      const path = saveFolderCover(
-        {
-          name: (cover as File).name,
-          bytes: new Uint8Array(await (cover as File).arrayBuffer()),
-          mime: (cover as File).type,
-        },
-        user.email
-      );
-      const preview = await makePreview({ path, mime: (cover as File).type });
-      setFolderCover(id, preview || path, user.email);
+      await setFolderCover(id, await storeCover(cover as File), user.email);
     }
     revalidatePath("/", "layout");
     return flash(

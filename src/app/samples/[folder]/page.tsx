@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { PageHero } from "@/components/site/page-hero";
 import { getEditContent } from "@/lib/content";
 import { editFlag, perRequest } from "@/lib/per-request";
+import { STATIC_EXPORT } from "@/lib/static-mode";
 import { t } from "@/lib/copy";
 import { SheetGallery } from "@/components/site/sheet-gallery";
 import {
@@ -20,8 +21,10 @@ import { getControl } from "@/lib/control";
 import { toSheetItem } from "@/lib/sample-docs";
 
 /** Every published set, so the static export writes one page per folder. */
-export function generateStaticParams(): Array<{ folder: string }> {
-  return publishedFolders(listFolders()).map((folder) => ({ folder: folder.slug }));
+export async function generateStaticParams(): Promise<Array<{ folder: string }>> {
+  // Only the static export needs the list; the live server renders on request.
+  if (!STATIC_EXPORT) return [];
+  return publishedFolders(await listFolders()).map((folder) => ({ folder: folder.slug }));
 }
 
 export async function generateMetadata({
@@ -30,7 +33,7 @@ export async function generateMetadata({
   params: Promise<{ folder: string }>;
 }): Promise<Metadata> {
   const { folder: slug } = await params;
-  const folder = publishedFolders(listFolders()).find((item) => item.slug === slug);
+  const folder = publishedFolders(await listFolders()).find((item) => item.slug === slug);
   if (!folder) return { title: "Sample set not found" };
   return {
     title: `${folder.name} — sample set`,
@@ -47,21 +50,21 @@ export default async function SampleFolderPage({
 }) {
   await perRequest();
   const [{ folder: slug }, edit] = await Promise.all([params, editFlag(searchParams)]);
-  if (!getControl().features.samples) notFound();
+  if (!(await getControl()).features.samples) notFound();
   const c = await getEditContent(edit);
 
-  const folders = listFolders();
+  const [folders, categories] = await Promise.all([listFolders(), listCategories()]);
   const visible = publishedFolders(folders);
   const folder = visible.find((item) => item.slug === slug);
   if (!folder) notFound();
 
   const visibleIds = new Set(visible.map((item) => item.id));
   const trail = folderTrail(folders, folder.id).filter((item) => visibleIds.has(item.id));
-  const files = listPublishedMedia(folder.id);
+  const files = await listPublishedMedia(folder.id);
   const subs = childrenOf(visible, folder.id);
   const totals = libraryTotals(folders);
   const bytes = totals.get(folder.id)?.bytes ?? 0;
-  const category = listCategories().find((item) => item.id === folder.categoryId) ?? null;
+  const category = categories.find((item) => item.id === folder.categoryId) ?? null;
 
   return (
     <>

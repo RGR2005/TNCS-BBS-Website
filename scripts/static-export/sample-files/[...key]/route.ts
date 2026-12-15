@@ -6,8 +6,8 @@ import { renderSample, resolveSample, publishedSampleKeys } from "@/lib/sample-r
 export const dynamic = "force-static";
 export const dynamicParams = false;
 
-export function generateStaticParams(): Array<{ key: string[] }> {
-  return publishedSampleKeys().map((key) => {
+export async function generateStaticParams(): Promise<Array<{ key: string[] }>> {
+  return (await publishedSampleKeys()).map((key) => {
     const last = key.length - 1;
     return { key: [...key.slice(0, last), `${key[last]}.webp`] };
   });
@@ -19,7 +19,7 @@ export async function GET(
 ): Promise<Response> {
   const { key } = await params;
   const last = key.length - 1;
-  const sample = resolveSample([...key.slice(0, last), key[last].replace(/\.webp$/, "")]);
+  const sample = await resolveSample([...key.slice(0, last), key[last].replace(/\.webp$/, "")]);
   const body = sample ? await renderSample(sample.source, sample.variant) : null;
   if (!body) return new Response("Not found", { status: 404 });
   return new Response(new Uint8Array(body), { headers: { "Content-Type": "image/webp" } });

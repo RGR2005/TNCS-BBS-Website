@@ -64,7 +64,8 @@ export async function POST(request: Request) {
       },
       request.headers,
     );
-    pruneOldVisits();
+    // Awaited: online the function can stop as soon as it has answered.
+    await pruneOldVisits();
   } catch {
     return new NextResponse(null, { status: 204 });
   }

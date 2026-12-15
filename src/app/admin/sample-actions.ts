@@ -52,7 +52,7 @@ export async function saveCategoryAction(form: FormData): Promise<void> {
     published: form.get("published") === "1",
   };
   if (form.has("sortOrder")) patch.sortOrder = Math.max(0, Math.min(999, num(form, "sortOrder")));
-  updateCategory(id, patch, user.email);
+  await updateCategory(id, patch, user.email);
   refresh();
   await setFlash({ kind: "ok", text: "Category saved." });
   redirect(to);
@@ -66,7 +66,7 @@ export async function createCategoryAction(form: FormData): Promise<void> {
     await setFlash({ kind: "error", text: "Give the category a name first." });
     redirect(to);
   }
-  createCategory({ name, description: text(form, "description") }, user.email);
+  await createCategory({ name, description: text(form, "description") }, user.email);
   refresh();
   await setFlash({ kind: "ok", text: `“${name}” added. Assign sets to it in the library.` });
   redirect(to);
@@ -80,7 +80,7 @@ export async function deleteCategoryAction(form: FormData): Promise<void> {
     await setFlash({ kind: "error", text: "That category no longer exists." });
     redirect(to);
   }
-  const inUse = listFolders().filter((folder) => folder.categoryId === id).length;
+  const inUse = (await listFolders()).filter((folder) => folder.categoryId === id).length;
   if (inUse) {
     await setFlash({
       kind: "error",
@@ -88,7 +88,7 @@ export async function deleteCategoryAction(form: FormData): Promise<void> {
     });
     redirect(to);
   }
-  deleteCategory(id, user.email);
+  await deleteCategory(id, user.email);
   refresh();
   await setFlash({ kind: "note", text: "Category deleted. Its sets are now unassigned." });
   redirect(to);
@@ -103,7 +103,7 @@ export async function moveCategoryAction(form: FormData): Promise<void> {
     await setFlash({ kind: "error", text: "That category no longer exists." });
     redirect(to);
   }
-  moveCategory(id, direction, user.email);
+  await moveCategory(id, direction, user.email);
   refresh();
   redirect(to);
 }
@@ -112,15 +112,15 @@ export async function assignCategoryAction(form: FormData): Promise<void> {
   const user = await requireUser();
   const to = back(form);
   const folderId = num(form, "folderId");
-  const folder = folderId ? listFolders().find((item) => item.id === folderId) : undefined;
+  const folder = folderId ? (await listFolders()).find((item) => item.id === folderId) : undefined;
   if (!folder) {
     await setFlash({ kind: "error", text: "That set no longer exists." });
     redirect(to);
   }
   const categoryId = num(form, "categoryId");
-  setFolderCategory(folderId, categoryId, user.email);
+  await setFolderCategory(folderId, categoryId, user.email);
   refresh();
-  const category = categoryId ? listCategories().find((item) => item.id === categoryId) : undefined;
+  const category = categoryId ? (await listCategories()).find((item) => item.id === categoryId) : undefined;
   const pages = category ? servicesForCategory(category.slug) : [];
   const where = !category
     ? " — unassigned, so no page shows it."

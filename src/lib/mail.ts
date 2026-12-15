@@ -88,15 +88,20 @@ const NAMED_ADDRESS_RE = /^[^<>]*<([^\s<>]+@[^\s<>]+\.[^\s<>]{2,})>$/;
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 const FALLBACK_FROM = "BBS Enquiries <onboarding@resend.dev>";
 
-function stored(key: string): string | undefined {
-  const row = getDb().prepare("SELECT value FROM settings WHERE key = ?").get(key) as
-    | { value: string }
-    | undefined;
-  return row?.value;
+/** Several settings rows in one query; a missing key is simply absent from the map. */
+async function storedMany(keys: string[]): Promise<Map<string, string>> {
+  const rows = (await getDb()
+    .prepare(`SELECT key, value FROM settings WHERE key IN (${keys.map(() => "?").join(",")})`)
+    .all(...keys)) as Array<{ key: string; value: string }>;
+  return new Map(rows.map((row) => [row.key, row.value]));
 }
 
-function write(key: string, value: string, now: string): void {
-  getDb()
+async function stored(key: string): Promise<string | undefined> {
+  return (await storedMany([key])).get(key);
+}
+
+async function write(key: string, value: string, now: string): Promise<void> {
+  await getDb()
     .prepare(
       `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
@@ -104,18 +109,30 @@ function write(key: string, value: string, now: string): void {
     .run(key, value, now);
 }
 
-export function getMailSettings(): MailSettings {
+export async function getMailSettings(): Promise<MailSettings> {
+  const found = await storedMany([
+    MAIL_KEYS.enabled,
+    MAIL_KEYS.provider,
+    MAIL_KEYS.to,
+    MAIL_KEYS.cc,
+    MAIL_KEYS.from,
+    MAIL_KEYS.key,
+    MAIL_KEYS.smtpHost,
+    MAIL_KEYS.smtpPort,
+    MAIL_KEYS.smtpUser,
+    MAIL_KEYS.smtpPass,
+  ]);
   return {
-    enabled: stored(MAIL_KEYS.enabled) !== "0",
-    provider: stored(MAIL_KEYS.provider) === "smtp" ? "smtp" : "resend",
-    to: stored(MAIL_KEYS.to) ?? "",
-    cc: stored(MAIL_KEYS.cc) ?? "",
-    from: stored(MAIL_KEYS.from) ?? "",
-    apiKey: stored(MAIL_KEYS.key) ?? "",
-    smtpHost: stored(MAIL_KEYS.smtpHost) ?? "",
-    smtpPort: stored(MAIL_KEYS.smtpPort) ?? "",
-    smtpUser: stored(MAIL_KEYS.smtpUser) ?? "",
-    smtpPass: stored(MAIL_KEYS.smtpPass) ?? "",
+    enabled: found.get(MAIL_KEYS.enabled) !== "0",
+    provider: found.get(MAIL_KEYS.provider) === "smtp" ? "smtp" : "resend",
+    to: found.get(MAIL_KEYS.to) ?? "",
+    cc: found.get(MAIL_KEYS.cc) ?? "",
+    from: found.get(MAIL_KEYS.from) ?? "",
+    apiKey: found.get(MAIL_KEYS.key) ?? "",
+    smtpHost: found.get(MAIL_KEYS.smtpHost) ?? "",
+    smtpPort: found.get(MAIL_KEYS.smtpPort) ?? "",
+    smtpUser: found.get(MAIL_KEYS.smtpUser) ?? "",
+    smtpPass: found.get(MAIL_KEYS.smtpPass) ?? "",
   };
 }
 
@@ -138,9 +155,8 @@ export function keyHint(key: string): string {
   return `${key.startsWith("re_") ? "re_" : ""}…${visible}`;
 }
 
-export function resolveMail(): MailConfig {
-  const site = getSettings();
-  const mail = getMailSettings();
+export async function resolveMail(): Promise<MailConfig> {
+  const [site, mail] = await Promise.all([getSettings(), getMailSettings()]);
 
   const envKey = (process.env.RESEND_API_KEY ?? "").trim();
   const key = mail.apiKey || envKey;
@@ -200,7 +216,7 @@ export type SaveMailInput = {
 };
 
 /** Validates and stores the mail screen; returns a message for the first bad box. */
-export function saveMailSettings(input: SaveMailInput, actor: string): { error?: string } {
+export async function saveMailSettings(input: SaveMailInput, actor: string): Promise<{ error?: string }> {
   const to = input.to.trim();
   const cc = input.cc.trim();
   const from = input.from.trim();
@@ -236,28 +252,29 @@ export function saveMailSettings(input: SaveMailInput, actor: string): { error?:
   }
 
   const now = new Date().toISOString();
-  write(MAIL_KEYS.enabled, input.enabled ? "1" : "0", now);
-  write(MAIL_KEYS.provider, input.provider === "smtp" ? "smtp" : "resend", now);
-  write(MAIL_KEYS.to, to, now);
-  write(MAIL_KEYS.cc, cc, now);
-  write(MAIL_KEYS.from, from, now);
-  write(MAIL_KEYS.smtpHost, smtpHost, now);
-  write(MAIL_KEYS.smtpPort, smtpPort, now);
-  write(MAIL_KEYS.smtpUser, smtpUser, now);
-  if (input.clearSmtpPass) write(MAIL_KEYS.smtpPass, "", now);
-  else if (smtpPass) write(MAIL_KEYS.smtpPass, smtpPass, now);
-  if (input.clearKey) write(MAIL_KEYS.key, "", now);
-  else if (apiKey) write(MAIL_KEYS.key, apiKey, now);
+  await write(MAIL_KEYS.enabled, input.enabled ? "1" : "0", now);
+  await write(MAIL_KEYS.provider, input.provider === "smtp" ? "smtp" : "resend", now);
+  await write(MAIL_KEYS.to, to, now);
+  await write(MAIL_KEYS.cc, cc, now);
+  await write(MAIL_KEYS.from, from, now);
+  await write(MAIL_KEYS.smtpHost, smtpHost, now);
+  await write(MAIL_KEYS.smtpPort, smtpPort, now);
+  await write(MAIL_KEYS.smtpUser, smtpUser, now);
+  if (input.clearSmtpPass) await write(MAIL_KEYS.smtpPass, "", now);
+  else if (smtpPass) await write(MAIL_KEYS.smtpPass, smtpPass, now);
+  if (input.clearKey) await write(MAIL_KEYS.key, "", now);
+  else if (apiKey) await write(MAIL_KEYS.key, apiKey, now);
 
-  logAudit(actor, "mail.settings", `${input.provider} enabled=${input.enabled} to=${to || "(default)"}`);
+  await logAudit(actor, "mail.settings", `${input.provider} enabled=${input.enabled} to=${to || "(default)"}`);
   return {};
 }
 
-export function getMailTemplate(): MailTemplate {
+export async function getMailTemplate(): Promise<MailTemplate> {
+  const found = await storedMany([MAIL_KEYS.subject, MAIL_KEYS.intro, MAIL_KEYS.footer]);
   return {
-    subject: stored(MAIL_KEYS.subject) ?? DEFAULT_TEMPLATE.subject,
-    intro: stored(MAIL_KEYS.intro) ?? DEFAULT_TEMPLATE.intro,
-    footer: stored(MAIL_KEYS.footer) ?? DEFAULT_TEMPLATE.footer,
+    subject: found.get(MAIL_KEYS.subject) ?? DEFAULT_TEMPLATE.subject,
+    intro: found.get(MAIL_KEYS.intro) ?? DEFAULT_TEMPLATE.intro,
+    footer: found.get(MAIL_KEYS.footer) ?? DEFAULT_TEMPLATE.footer,
   };
 }
 
@@ -268,8 +285,8 @@ function clean(value: string): string {
 }
 
 /** The company block the template's tokens and sign-off read. */
-export function templateBrand(): TemplateBrand {
-  const site = getSettings();
+export async function templateBrand(): Promise<TemplateBrand> {
+  const site = await getSettings();
   return {
     name: site.name,
     tagline: site.tagline,
@@ -285,10 +302,10 @@ export function templateBrand(): TemplateBrand {
 
 export const TEMPLATE_LIMITS = { subject: 160, intro: 900, footer: 600 } as const;
 
-export function saveMailTemplate(
+export async function saveMailTemplate(
   template: MailTemplate,
   actor: string
-): { error?: string; warning?: string } {
+): Promise<{ error?: string; warning?: string }> {
   const subject = template.subject.replace(/\r\n?/g, "\n").trim();
   const intro = template.intro.replace(/\r\n?/g, "\n").trim();
   const footer = template.footer.replace(/\r\n?/g, "\n").trim();
@@ -314,15 +331,15 @@ export function saveMailTemplate(
   }
 
   const now = new Date().toISOString();
-  write(MAIL_KEYS.subject, subject, now);
-  write(MAIL_KEYS.intro, intro, now);
-  write(MAIL_KEYS.footer, footer, now);
-  logAudit(actor, "mail.template", subject.slice(0, 80));
+  await write(MAIL_KEYS.subject, subject, now);
+  await write(MAIL_KEYS.intro, intro, now);
+  await write(MAIL_KEYS.footer, footer, now);
+  await logAudit(actor, "mail.template", subject.slice(0, 80));
   return {};
 }
 
-export function readTestResult(): TestResult | null {
-  const raw = stored(MAIL_KEYS.lastTest);
+export async function readTestResult(): Promise<TestResult | null> {
+  const raw = await stored(MAIL_KEYS.lastTest);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<TestResult>;
@@ -338,9 +355,13 @@ export function readTestResult(): TestResult | null {
   }
 }
 
-function recordTest(result: TestResult, actor: string): void {
-  write(MAIL_KEYS.lastTest, JSON.stringify(result), new Date().toISOString());
-  logAudit(actor, "mail.test", result.ok ? "sent" : `failed${result.kind ? ` (${result.kind})` : ""}: ${result.detail}`);
+async function recordTest(result: TestResult, actor: string): Promise<void> {
+  await write(MAIL_KEYS.lastTest, JSON.stringify(result), new Date().toISOString());
+  await logAudit(
+    actor,
+    "mail.test",
+    result.ok ? "sent" : `failed${result.kind ? ` (${result.kind})` : ""}: ${result.detail}`
+  );
 }
 
 export type MailMessage = {
@@ -355,8 +376,8 @@ export type MailMessage = {
 export type SendResult = { ok: boolean; detail: string; kind?: SendKind };
 
 /** True once the chosen provider has what it needs to authenticate. */
-export function mailConfigured(): boolean {
-  return resolveMail().authReady;
+export async function mailConfigured(): Promise<boolean> {
+  return (await resolveMail()).authReady;
 }
 
 const SECRET_IN_TEXT = /(pass(?:word)?|token|api[-_ ]?key|secret)\s*[:=]\s*\S+/gi;
@@ -439,7 +460,7 @@ function describeSmtpFailure(error: unknown, config: MailConfig): SendResult {
 }
 
 async function sendViaResend(message: MailMessage, config: MailConfig): Promise<SendResult> {
-  const key = getMailSettings().apiKey || (process.env.RESEND_API_KEY ?? "").trim();
+  const key = (await getMailSettings()).apiKey || (process.env.RESEND_API_KEY ?? "").trim();
   if (!key) return { ok: false, kind: "config", detail: "No mail key: paste a Resend API key on the Mail screen." };
 
   try {
@@ -504,7 +525,7 @@ async function sendViaResend(message: MailMessage, config: MailConfig): Promise<
 }
 
 async function sendViaSmtp(message: MailMessage, config: MailConfig): Promise<SendResult> {
-  const mail = getMailSettings();
+  const mail = await getMailSettings();
   const pass = cleanAppPassword(mail.smtpPass);
   if (!config.smtp.user || !pass) {
     return { ok: false, kind: "config", detail: "No SMTP login: fill the Gmail address and its app password on the Mail screen." };
@@ -518,9 +539,11 @@ async function sendViaSmtp(message: MailMessage, config: MailConfig): Promise<Se
     // and requireTLS refuses to fall back to plaintext when it is not offered.
     requireTLS: config.smtp.port !== 465,
     auth: { user: config.smtp.user, pass },
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 20_000,
+    // Online, the whole request (save + send) must finish inside Netlify's
+    // 10-second function limit, so a stuck mail server gives up early.
+    connectionTimeout: 4_000,
+    greetingTimeout: 4_000,
+    socketTimeout: 6_000,
   });
 
   try {
@@ -549,7 +572,7 @@ async function sendViaSmtp(message: MailMessage, config: MailConfig): Promise<Se
  * button cannot drift apart. Never throws: callers record the failure text.
  */
 export async function sendMail(message: MailMessage): Promise<SendResult> {
-  const config = resolveMail();
+  const config = await resolveMail();
 
   if (!config.enabled) return { ok: false, kind: "config", detail: "Email notifications are switched off on the Mail screen." };
   if (!message.to) return { ok: false, kind: "config", detail: "No notification address: set one on the Mail screen." };
@@ -562,7 +585,7 @@ export async function sendMail(message: MailMessage): Promise<SendResult> {
  * are proven before a real enquiry depends on them.
  */
 export async function sendTestMail(actor: string, overrideTo?: string): Promise<SendResult> {
-  const config = resolveMail();
+  const config = await resolveMail();
   const to = (overrideTo || "").trim() || config.to;
   if (!to) return { ok: false, kind: "config", detail: "Set a notification address first, then send the test." };
 
@@ -581,14 +604,15 @@ export async function sendTestMail(actor: string, overrideTo?: string): Promise<
     createdAt: new Date().toISOString(),
   };
 
-  const rendered = renderEnquiryEmail(getMailTemplate(), sample, templateBrand(), `${siteUrl}/admin/mail`);
+  const [template, brand] = await Promise.all([getMailTemplate(), templateBrand()]);
+  const rendered = renderEnquiryEmail(template, sample, brand, `${siteUrl}/admin/mail`);
 
   const result = await sendMail({
     to,
     cc: config.cc,
     subject: `[Test] ${rendered.subject}`,
     text: [
-      `Test from the ${templateBrand().name} admin — the sample enquiry, filled by the saved template.`,
+      `Test from the ${brand.name} admin — the sample enquiry, filled by the saved template.`,
       `Provider: ${config.provider === "smtp" ? `${config.smtp.host}:${config.smtp.port}` : "Resend"}`,
       `Sender: ${config.from}`,
       "",
@@ -597,6 +621,9 @@ export async function sendTestMail(actor: string, overrideTo?: string): Promise<
     html: rendered.html,
   });
 
-  recordTest({ at: new Date().toISOString(), ok: result.ok, detail: result.detail, ...(result.kind ? { kind: result.kind } : {}) }, actor);
+  await recordTest(
+    { at: new Date().toISOString(), ok: result.ok, detail: result.detail, ...(result.kind ? { kind: result.kind } : {}) },
+    actor
+  );
   return result;
 }

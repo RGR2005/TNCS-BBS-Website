@@ -24,7 +24,7 @@ export async function GET(
   { params }: { params: Promise<{ key: string[] }> }
 ): Promise<NextResponse> {
   const { key } = await params;
-  const sample = resolveSample(key);
+  const sample = await resolveSample(key);
   if (!sample) return notFound();
   const body = await renderSample(sample.source, sample.variant);
   if (!body) return notFound();

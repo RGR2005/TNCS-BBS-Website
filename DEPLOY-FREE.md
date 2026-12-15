@@ -1,6 +1,54 @@
 # Free hosting for this site
 
-## Option 1: Cloudflare Pages, static copy (public pages only)
+## Option 1 (live setup): Netlify + Turso, the full site
+
+The whole site runs on free plans with no card: public pages, admin, super admin,
+enquiries, visitor stats and uploads.
+
+- **Database:** Turso (libSQL, region AWS US East / Ohio). `src/lib/db.ts` talks to it
+  over HTTPS when `TURSO_DATABASE_URL` is set. Without it, the site uses the local file
+  `data/quotes.db` as before.
+- **Server:** Netlify free plan. Netlify detects Next.js; `netlify.toml` pins Node 22
+  and the cache headers.
+- **Uploads:** online, admin uploads go to Netlify Blobs (store `uploads`) and are
+  served at the same `/uploads/...` paths by `src/app/uploads/[...path]/route.ts`.
+  Files already in `public/uploads` ship with the deploy. Online uploads are capped at
+  4 MB per file (the serverless request limit); locally the cap is 25 MB.
+
+### Set up
+
+1. Sign up at https://app.netlify.com with GitHub (Free plan, no card).
+2. Add new project → Import an existing project → GitHub → this repository.
+   Build settings come from `netlify.toml` (`npm run build`, publish `.next`).
+3. Before the first deploy, add these environment variables (Project configuration →
+   Environment variables):
+   - `TURSO_DATABASE_URL` = `libsql://<db>-<org>.aws-us-east-2.turso.io`
+   - `TURSO_AUTH_TOKEN` = a token from the Turso dashboard (mark it secret)
+   - `NEXT_PUBLIC_SITE_URL` = `https://bbsrebar.shop`
+4. Deploy, then open `https://<name>.netlify.app/admin/login`.
+5. Domain: Netlify → Domain management → Add a domain → `bbsrebar.shop`. In
+   Cloudflare DNS, point `@` and `www` at `<name>.netlify.app` with CNAME records
+   (DNS only). Keep the mail records (MX, TXT).
+
+### Free plan limits
+
+Netlify Free gives 300 credits a month; when they run out the site pauses until the
+next month. Each production deploy (each push to `main`) costs 15 credits, so push
+in batches. Admin edits do not need a deploy: they go straight to Turso.
+Bandwidth costs 20 credits per GB, so the 10 MB `build.mp4` is the largest cost.
+
+### Local work against the live data
+
+`.env.local` (not in Git) holds the Turso URL and token, so `npm run dev` on this
+machine reads and writes the live database. Remove or rename `.env.local` to work on
+`data/quotes.db` instead.
+
+### Backups
+
+Admin → Settings → "Download .db backup" downloads a full SQLite copy of the Turso
+database. Files uploaded online live in Netlify Blobs and are not in that file.
+
+## Option 2: Cloudflare Pages, static copy (public pages only)
 
 `npm run export` (scripts/export-static.mjs) writes the public site to `out/` as plain
 files. It reads `data/quotes.db` at build time, so the copy, colours, layout and
@@ -18,7 +66,8 @@ What changes in the static copy:
   https://web3forms.com, sent to the address that should receive enquiries) and each
   enquiry is emailed to you. Without a key, the form opens the visitor's email app,
   addressed to the studio email from Settings.
-- Redirects for old links come from `public/_redirects`.
+- Redirects for old links come from `scripts/static-export/_redirects`, copied into
+  the export only (on Netlify the same file would send `/admin` away).
 
 Steps:
 
@@ -34,18 +83,14 @@ domain under the project's Custom domains. Repeat the export and upload after ed
 Do not connect the GitHub repository for automatic builds: the database is not in Git,
 so a build there would only show the code defaults.
 
-## Option 2: the full site (admin, enquiries, stats)
+## Option 3: the full site on your own VM
 
-## Why the full site cannot run on Cloudflare Pages or Workers
+## Why the full site does not run on Cloudflare Workers
 
-The whole application state is one SQLite file, `data/quotes.db`, opened with Node's
-built-in `node:sqlite` (`src/lib/db.ts`), and admin uploads are written to
-`public/uploads` (`src/lib/media.ts`). Cloudflare Pages and Workers give a Node app
-no writable disk and no `node:sqlite`, so the site cannot be deployed there as it
-stands. A Workers build would mean porting every query to D1 and moving uploads to
-R2 — a rewrite of the data layer, not a setting.
+Workers on the free plan allow 10 ms of CPU per request, and the admin login hashes
+passwords with scrypt, which takes longer. The paid Workers plan would be needed.
 
-## What free does work
+## A free VM
 
 A free always-on VM runs Node 24 and keeps the database on disk; Cloudflare sits in
 front of it on the free plan for DNS, TLS, caching and the tunnel, so the origin

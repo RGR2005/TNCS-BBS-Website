@@ -45,17 +45,10 @@ export async function POST(request: Request): Promise<Response> {
   const failures: string[] = [];
   for (const file of files) {
     try {
-      const record = saveUpload(
-        {
-          name: file.name,
-          bytes: new Uint8Array(await file.arrayBuffer()),
-          folderId,
-          published,
-        },
-        user.email
-      );
-      const preview = await makePreview(record);
-      if (preview) updateMedia(record.id, { previewPath: preview }, user.email);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const record = await saveUpload({ name: file.name, bytes, folderId, published }, user.email);
+      const preview = await makePreview(record, bytes);
+      if (preview) await updateMedia(record.id, { previewPath: preview }, user.email);
       saved += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Upload failed.";
@@ -68,9 +61,9 @@ export async function POST(request: Request): Promise<Response> {
   revalidatePath("/samples");
   revalidatePath("/services", "layout");
 
-  const folder = folderId ? getFolder(folderId) : null;
+  const folder = folderId ? await getFolder(folderId) : null;
   const category = folder
-    ? listCategories().find((item) => item.id === folder.categoryId)
+    ? (await listCategories()).find((item) => item.id === folder.categoryId)
     : undefined;
   const pages = category ? servicesForCategory(category.slug) : [];
   const where = !folder

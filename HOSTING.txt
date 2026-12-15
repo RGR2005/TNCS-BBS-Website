@@ -5,6 +5,11 @@ Fully developed by TNCS Technologies.
 This file describes what the site is built on and how to host it.
 For running it on your own machine, see RUN.txt.
 
+CURRENT LIVE SETUP: Netlify (free) + Turso database + Netlify Blobs for
+uploads. DEPLOY-FREE.md has the steps. The notes below on SQLite and
+serverless hosts describe the local-file mode, used when
+TURSO_DATABASE_URL is not set.
+
 
 1. TECH STACK
 -------------

@@ -25,11 +25,14 @@ function mailState(enquiry: Enquiry): { text: string; tone: string } {
   return { text: "Pending", tone: "text-[#7a5a12]" };
 }
 
-export function EnquiriesView({ status, query }: { status?: EnquiryStatus; query?: string }) {
-  const rows = listEnquiries({ status, q: query });
-  const counts = statusCounts();
+export async function EnquiriesView({ status, query }: { status?: EnquiryStatus; query?: string }) {
+  const [rows, counts, unsent, configured] = await Promise.all([
+    listEnquiries({ status, q: query }),
+    statusCounts(),
+    unnotifiedCount(),
+    mailConfigured(),
+  ]);
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  const unsent = unnotifiedCount();
 
   const filtering = Boolean(status || query);
 
@@ -50,13 +53,13 @@ export function EnquiriesView({ status, query }: { status?: EnquiryStatus; query
         {unsent ? (
           <p
             className={`mb-4 border px-4 py-3 text-[12px] leading-relaxed ${
-              mailConfigured()
+              configured
                 ? "border-[rgba(180,138,58,0.4)] bg-[rgba(180,138,58,0.08)] text-[#7a5a18]"
                 : "border-[rgba(176,47,22,0.3)] bg-[rgba(176,47,22,0.06)] text-[#b02f16]"
             }`}
           >
             {unsent} new {unsent === 1 ? "enquiry has" : "enquiries have"} no notification on record.{" "}
-            {mailConfigured() ? (
+            {configured ? (
               "Open one and press “Send notification email”."
             ) : (
               <>
@@ -217,7 +220,7 @@ export function EnquiriesView({ status, query }: { status?: EnquiryStatus; query
 
         <p className="mt-3 text-[11px] leading-relaxed text-faint">
           “Pending” means the enquiry arrived but no notification email is on record for it.{" "}
-          {mailConfigured() ? (
+          {configured ? (
             "Press Send notification email on the enquiry."
           ) : (
             <>

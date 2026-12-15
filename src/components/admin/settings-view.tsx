@@ -28,10 +28,8 @@ function invalidMessage(key: string): string {
   return `${field.label}: keep it under ${field.max} characters.`;
 }
 
-export function SettingsView({ code = "" }: { code?: string }) {
-  const settings = getSettings();
-  const profile = siteProfile();
-  const stamp = settingsStamp();
+export async function SettingsView({ code = "" }: { code?: string }) {
+  const [settings, profile, stamp] = await Promise.all([getSettings(), siteProfile(), settingsStamp()]);
   const saved = code === "saved";
   const invalidKey = code.startsWith("invalid-") ? code.slice("invalid-".length) : "";
   const pwChanged = code === "password-changed";

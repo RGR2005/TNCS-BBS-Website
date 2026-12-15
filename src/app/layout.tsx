@@ -14,6 +14,7 @@ import { themeCss } from "@/lib/theme-shared";
 import { sectionCss } from "@/lib/sections";
 import { company, siteUrl } from "@/lib/site";
 import { structuredData } from "@/lib/seo";
+import { perRequest } from "@/lib/per-request";
 
 const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -69,7 +70,7 @@ const metadata: Metadata = {
 
 /** A site under maintenance or frozen must not be indexed while it is down. */
 export async function generateMetadata(): Promise<Metadata> {
-  const control = getControl();
+  const control = await getControl();
   const live = siteIsLive(control);
   const indexable = live && control.features.index;
   if (live && control.features.index) return metadata;
@@ -84,7 +85,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export async function generateViewport(): Promise<Viewport> {
   return {
-    themeColor: getTheme().base,
+    themeColor: (await getTheme()).base,
     colorScheme: "dark",
   };
 }
@@ -92,17 +93,25 @@ export async function generateViewport(): Promise<Viewport> {
 export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const all = await getContent();
+  // The header, footer, theme and maintenance hold come from the database, so
+  // every page (including ones with no editable copy of their own) renders per
+  // request. Otherwise those pages keep whatever was live at deploy time.
+  await perRequest();
+  // Independent reads, sent together: online each one is a network round trip.
+  const [all, { images: brand }, profile, theme, control, sectionRules] = await Promise.all([
+    getContent(),
+    getBrand(),
+    siteProfile(),
+    getTheme(),
+    getControl(),
+    sectionCss(),
+  ]);
   const chromeCopy = Object.fromEntries(
     Object.entries(all).filter(([key]) =>
       key.startsWith("footer.") || key.startsWith("header.") || key.startsWith("nav.")
     )
   );
-  const { images: brand } = getBrand();
-  const profile = siteProfile();
-  const theme = getTheme();
   const customTheme = isCustomTheme(theme);
-  const control = getControl();
 
   return (
     <html lang="en" suppressHydrationWarning>
@@ -115,7 +124,7 @@ export default async function RootLayout({
           id="site-theme"
           dangerouslySetInnerHTML={{ __html: customTheme ? themeCss(theme) : "" }}
         />
-        <style id="site-sections" dangerouslySetInnerHTML={{ __html: sectionCss() }} />
+        <style id="site-sections" dangerouslySetInnerHTML={{ __html: sectionRules }} />
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:bg-accent focus:px-4 focus:py-3 focus:text-xs focus:font-semibold focus:uppercase focus:tracking-widest focus:text-accent-ink"

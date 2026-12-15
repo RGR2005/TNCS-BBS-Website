@@ -10,7 +10,7 @@ import { CommandPalette, PaletteHint } from "@/components/admin/command-palette"
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const control = getControl();
+  const control = await getControl();
 
   // A locked or frozen desk keeps super administrators inside so they can lift
   // the hold; every other admin lands on the notice screen.
@@ -25,8 +25,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     );
   }
 
-  const counts = statusCounts();
-  const changes = pendingChanges();
+  const [counts, changes] = await Promise.all([statusCounts(), pendingChanges()]);
   const superUser = isSuperAdmin(user);
   const paletteItems = [
     ...ADMIN_NAV.filter((item) => !item.superOnly || superUser).map((item) => ({

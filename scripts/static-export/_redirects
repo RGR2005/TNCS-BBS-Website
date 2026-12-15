@@ -1,5 +1,7 @@
-# Cloudflare Pages redirects for the static copy (npm run export).
-# Mirrors redirects() in next.config.ts, which only runs on the Node server.
+# Cloudflare Pages redirects for the static copy only (npm run export copies
+# this file into public/ for that build). The live server on Netlify uses
+# redirects() in next.config.ts and must NOT get this file: it would send
+# /admin to the home page.
 /process          /about#how-we-work              301
 /coverage         /about#markets                  301
 /plant            /about#markets                  301

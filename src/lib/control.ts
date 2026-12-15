@@ -85,10 +85,10 @@ function readPages(value: string): string[] {
     .slice(0, 40);
 }
 
-function read(): ControlState {
-  const rows = getDb()
+async function read(): Promise<ControlState> {
+  const rows = (await getDb()
     .prepare("SELECT key, value, updated_at, updated_by FROM site_control")
-    .all() as ControlRow[];
+    .all()) as ControlRow[];
   const state: ControlState = {
     site: { ...CONTROL_DEFAULTS.site, notice: { ...NOTICE }, pages: [] },
     admin: { ...CONTROL_DEFAULTS.admin, notice: { eyebrow: "", title: "", body: "" } },
@@ -168,9 +168,9 @@ export function pageIsBlocked(state: ControlState, pathname: string): boolean {
   });
 }
 
-function writeKey(key: string, value: string, actor: string): void {
+async function writeKey(key: string, value: string, actor: string): Promise<void> {
   const now = new Date().toISOString();
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO site_control (key, value, updated_at, updated_by)
        VALUES (?, ?, ?, ?)
@@ -180,32 +180,32 @@ function writeKey(key: string, value: string, actor: string): void {
     .run(key, value, now, actor);
 }
 
-function stamp(bucket: "site" | "admin", actor: string): void {
-  writeKey(`${bucket}.updated`, new Date().toISOString(), actor);
+async function stamp(bucket: "site" | "admin", actor: string): Promise<void> {
+  await writeKey(`${bucket}.updated`, new Date().toISOString(), actor);
 }
 
 function clean(value: string, max = MAX_CONTROL_MESSAGE): string {
   return value.trim().slice(0, max);
 }
 
-export function saveSiteControl(
+export async function saveSiteControl(
   input: { mode: SiteMode; until: string; notice: NoticeFields; pages: string[] },
   actor: string
-): void {
+): Promise<void> {
   const notice = input.notice;
-  writeKey("site.mode", input.mode, actor);
-  writeKey("site.until", input.mode === "live" ? "" : input.until, actor);
-  writeKey("site.eyebrow", clean(notice.eyebrow, 120), actor);
-  writeKey("site.title", clean(notice.title, 160), actor);
-  writeKey("site.body", clean(notice.body), actor);
-  writeKey("site.note", clean(notice.note, 240), actor);
-  writeKey("site.ctaLabel", clean(notice.ctaLabel, 60), actor);
-  writeKey("site.ctaHref", clean(notice.ctaHref, 300), actor);
-  writeKey("site.contact", notice.showContact ? "on" : "off", actor);
-  writeKey("site.image", clean(notice.image, 300), actor);
-  writeKey("site.pages", input.pages.join("\n"), actor);
-  stamp("site", actor);
-  logAudit(
+  await writeKey("site.mode", input.mode, actor);
+  await writeKey("site.until", input.mode === "live" ? "" : input.until, actor);
+  await writeKey("site.eyebrow", clean(notice.eyebrow, 120), actor);
+  await writeKey("site.title", clean(notice.title, 160), actor);
+  await writeKey("site.body", clean(notice.body), actor);
+  await writeKey("site.note", clean(notice.note, 240), actor);
+  await writeKey("site.ctaLabel", clean(notice.ctaLabel, 60), actor);
+  await writeKey("site.ctaHref", clean(notice.ctaHref, 300), actor);
+  await writeKey("site.contact", notice.showContact ? "on" : "off", actor);
+  await writeKey("site.image", clean(notice.image, 300), actor);
+  await writeKey("site.pages", input.pages.join("\n"), actor);
+  await stamp("site", actor);
+  await logAudit(
     actor,
     "control.site",
     `mode=${input.mode}${input.until && input.mode !== "live" ? ` until=${input.until}` : ""}${
@@ -214,35 +214,35 @@ export function saveSiteControl(
   );
 }
 
-export function saveAdminControl(
+export async function saveAdminControl(
   input: { mode: AdminMode; notice: Pick<NoticeFields, "eyebrow" | "title" | "body"> },
   actor: string
-): void {
-  const previous = getControl().admin.mode;
-  writeKey("admin.mode", input.mode, actor);
-  writeKey("admin.message", clean(input.notice.body), actor);
-  writeKey("admin.eyebrow", clean(input.notice.eyebrow, 120), actor);
-  writeKey("admin.title", clean(input.notice.title, 160), actor);
-  stamp("admin", actor);
-  logAudit(actor, "control.admin", `${previous} -> ${input.mode}`);
+): Promise<void> {
+  const previous = (await getControl()).admin.mode;
+  await writeKey("admin.mode", input.mode, actor);
+  await writeKey("admin.message", clean(input.notice.body), actor);
+  await writeKey("admin.eyebrow", clean(input.notice.eyebrow, 120), actor);
+  await writeKey("admin.title", clean(input.notice.title, 160), actor);
+  await stamp("admin", actor);
+  await logAudit(actor, "control.admin", `${previous} -> ${input.mode}`);
   // A frozen desk ends every non-super session on the spot: a signed-in admin
   // must land on the lock screen, not keep working through the freeze.
-  if (input.mode === "frozen" && previous !== "frozen") revokeNonSuperSessions();
+  if (input.mode === "frozen" && previous !== "frozen") await revokeNonSuperSessions();
 }
 
-export function saveFeatures(
+export async function saveFeatures(
   next: Partial<Record<FeatureKey, boolean>>,
   actor: string
-): void {
-  const state = getControl();
+): Promise<void> {
+  const state = await getControl();
   const changed: string[] = [];
   for (const key of FEATURE_KEYS) {
     const wanted = next[key];
     if (typeof wanted !== "boolean" || wanted === state.features[key]) continue;
-    writeKey(`feature.${key}`, wanted ? "on" : "off", actor);
+    await writeKey(`feature.${key}`, wanted ? "on" : "off", actor);
     changed.push(`${key}=${wanted ? "on" : "off"}`);
   }
   if (changed.length === 0) return;
-  writeKey("features.updated", new Date().toISOString(), actor);
-  logAudit(actor, "control.features", changed.join(" "));
+  await writeKey("features.updated", new Date().toISOString(), actor);
+  await logAudit(actor, "control.features", changed.join(" "));
 }

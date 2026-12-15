@@ -44,7 +44,7 @@ export default async function ServicePage({
   const c = await getContent();
   const k = `service.${slug}`;
   const next = services.filter((s) => s.slug !== slug);
-  const library = documentsForCategories(service.categories);
+  const library = await documentsForCategories(service.categories);
 
   const estimateCta = (
     <div>

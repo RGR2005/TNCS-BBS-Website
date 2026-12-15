@@ -11,21 +11,19 @@ function hashPassword(value: string): string {
 }
 
 const db = getDb();
-const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email) as
+const existing = (await db.prepare("SELECT id FROM users WHERE email = ?").get(email)) as
   | { id: number }
   | undefined;
 
 if (existing) {
-  db.prepare("UPDATE users SET name = ?, role = 'owner', password_hash = ? WHERE id = ?").run(
-    name,
-    hashPassword(password),
-    existing.id
-  );
-  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(existing.id);
+  await db
+    .prepare("UPDATE users SET name = ?, role = 'owner', password_hash = ? WHERE id = ?")
+    .run(name, hashPassword(password), existing.id);
+  await db.prepare("DELETE FROM sessions WHERE user_id = ?").run(existing.id);
   console.log(`Updated owner ${email} (id ${existing.id}).`);
 } else {
   const created = new Date().toISOString();
-  const result = db
+  const result = await db
     .prepare(
       `INSERT INTO users (name, email, role, password_hash, created_at)
        VALUES (?, ?, 'owner', ?, ?)`
@@ -34,5 +32,5 @@ if (existing) {
   console.log(`Created owner ${email} (id ${Number(result.lastInsertRowid)}).`);
 }
 
-logAudit(email, "user.seed", "scripts/seed-admin.ts");
+await logAudit(email, "user.seed", "scripts/seed-admin.ts");
 console.log(`Sign in at /admin/login with ${email}.`);

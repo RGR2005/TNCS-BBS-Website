@@ -62,7 +62,7 @@ export async function setSiteMode(form: FormData): Promise<void> {
   const pages = form
     .getAll("page")
     .filter((entry): entry is string => typeof entry === "string" && entry.startsWith("/"));
-  saveSiteControl({ mode, until, notice, pages }, user.email);
+  await saveSiteControl({ mode, until, notice, pages }, user.email);
   done(
     mode === "live"
       ? pages.length
@@ -82,7 +82,7 @@ export async function setAdminMode(form: FormData): Promise<void> {
   const user = await requireSuperAdmin();
   const mode = text(form, "mode") as AdminMode;
   if (mode !== "open" && mode !== "locked" && mode !== "frozen") return;
-  saveAdminControl(
+  await saveAdminControl(
     {
       mode,
       notice: {
@@ -106,7 +106,7 @@ export async function setFeatures(form: FormData): Promise<void> {
   const user = await requireSuperAdmin();
   const next: Partial<Record<FeatureKey, boolean>> = {};
   for (const key of FEATURE_KEYS) next[key] = text(form, `feature.${key}`) === "on";
-  saveFeatures(next, user.email);
+  await saveFeatures(next, user.email);
   const on = FEATURE_KEYS.filter((key) => next[key]);
   done(
     on.length === FEATURE_KEYS.length
@@ -123,10 +123,10 @@ export async function createAccount(form: FormData): Promise<void> {
   if (name.length < 2) done("Add a name for the new account.", "error");
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) done("That email does not look right.", "error");
   if (password.length < 8) done("Use a password of at least 8 characters.", "error");
-  if (listUsers().some((row) => row.email.toLowerCase() === email)) {
+  if ((await listUsers()).some((row) => row.email.toLowerCase() === email)) {
     done("An account with that email already exists.", "error");
   }
-  createUser({ name, email, password, role: "owner" });
+  await createUser({ name, email, password, role: "owner" });
   revalidatePath("/admin/control");
   done(`${name} can now sign in at /admin/login.`);
 }
@@ -135,10 +135,10 @@ export async function resetPassword(form: FormData): Promise<void> {
   const user = await requireSuperAdmin();
   const id = Number(text(form, "id"));
   const password = text(form, "password");
-  const target = listUsers().find((row) => row.id === id);
+  const target = (await listUsers()).find((row) => row.id === id);
   if (!target) done("That account no longer exists.", "error");
   if (password.length < 8) done("Use a password of at least 8 characters.", "error");
-  setPassword(id, password, user.email);
+  await setPassword(id, password, user.email);
   revalidatePath("/admin/control");
   done(`New password set for ${target.email}. Their other sessions were signed out.`);
 }
@@ -146,13 +146,13 @@ export async function resetPassword(form: FormData): Promise<void> {
 export async function removeAccount(form: FormData): Promise<void> {
   const user = await requireSuperAdmin();
   const id = Number(text(form, "id"));
-  const target = listUsers().find((row) => row.id === id);
+  const target = (await listUsers()).find((row) => row.id === id);
   if (!target) done("That account no longer exists.", "error");
   if (target.id === user.id) done("You cannot delete the account you are signed in with.", "error");
-  if (target.role === "super_admin" && countSuperAdmins() <= 1) {
+  if (target.role === "super_admin" && (await countSuperAdmins()) <= 1) {
     done("That is the only super admin — promote someone else first.", "error");
   }
-  deleteUser(id, user.email);
+  await deleteUser(id, user.email);
   revalidatePath("/admin/control");
   done(`${target.email} was deleted and signed out everywhere.`);
 }
@@ -163,10 +163,10 @@ export async function setUserRole(form: FormData): Promise<void> {
   const role = text(form, "role");
   if (!Number.isInteger(id) || (role !== "super_admin" && role !== "owner")) return;
   // The last super admin cannot demote themselves: the desk would lose its key.
-  if (role === "owner" && user.id === id && countSuperAdmins() <= 1) {
+  if (role === "owner" && user.id === id && (await countSuperAdmins()) <= 1) {
     done("You are the only super admin — promote someone else before stepping down.", "error");
   }
-  setRole(id, role, user.email);
+  await setRole(id, role, user.email);
   revalidatePath("/admin/control");
   done(
     role === "super_admin"
@@ -179,7 +179,7 @@ export async function signOutUser(form: FormData): Promise<void> {
   const user = await requireSuperAdmin();
   const id = Number(text(form, "id"));
   if (!Number.isInteger(id)) return;
-  revokeUserSessions(id, user.email);
+  await revokeUserSessions(id, user.email);
   revalidatePath("/admin/control");
   done("That account was signed out of every device.");
 }
@@ -188,7 +188,7 @@ export async function endSession(form: FormData): Promise<void> {
   const user = await requireSuperAdmin();
   const id = Number(text(form, "id"));
   if (!Number.isInteger(id)) return;
-  revokeSessionRow(id, user.email);
+  await revokeSessionRow(id, user.email);
   revalidatePath("/admin/control");
   done("That session was ended.");
 }
@@ -197,7 +197,7 @@ export async function signOutEveryoneElse(): Promise<void> {
   const user = await requireSuperAdmin();
   // Every other admin is signed out; the acting super admin keeps their session
   // so they can see the confirmation and keep working.
-  revokeOtherSessions(user.id, user.email);
+  await revokeOtherSessions(user.id, user.email);
   revalidatePath("/admin/control");
   done("Every other admin was signed out of every device. Your session stays open.");
 }

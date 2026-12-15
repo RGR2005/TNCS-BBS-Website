@@ -16,8 +16,7 @@ export default async function ContentListPage({
   searchParams: Promise<{ published?: string; saved?: string; discarded?: string; error?: string }>;
 }) {
   const params = await searchParams;
-  const drafts = pendingChanges();
-  const published = lastPublishedAt();
+  const [drafts, published] = await Promise.all([pendingChanges(), lastPublishedAt()]);
 
   const notice = params.error
     ? { tone: "bad" as const, text: params.error }

@@ -22,7 +22,7 @@ function connection() {
   return getDb();
 }
 
-export function saveQuote(input: QuoteInput, source = "website"): QuoteRecord {
+export async function saveQuote(input: QuoteInput, source = "website"): Promise<QuoteRecord> {
   const store = connection();
   const createdAt = new Date().toISOString();
   const insert = store.prepare(
@@ -34,7 +34,7 @@ export function saveQuote(input: QuoteInput, source = "website"): QuoteRecord {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const reference = makeReference();
     try {
-      const result = insert.run(
+      const result = await insert.run(
         reference,
         input.name,
         input.company,
@@ -57,13 +57,13 @@ export function saveQuote(input: QuoteInput, source = "website"): QuoteRecord {
   throw new Error("Could not allocate a unique enquiry reference");
 }
 
-export function listQuotes(limit = 50): QuoteRecord[] {
-  const rows = connection()
+export async function listQuotes(limit = 50): Promise<QuoteRecord[]> {
+  const rows = (await connection()
     .prepare(
       `SELECT id, reference, name, company, email, phone, scope, tonnage, location, needed_by, message, created_at
        FROM quote_requests ORDER BY id DESC LIMIT ?`
     )
-    .all(limit) as Array<Record<string, string | number>>;
+    .all(limit)) as Array<Record<string, string | number>>;
 
   return rows.map((row) => ({
     id: Number(row.id),

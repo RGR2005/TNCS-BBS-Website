@@ -68,7 +68,7 @@ export default async function ContactPage({
 }) {
   await perRequest();
   const c = await getEditContent(await editFlag(searchParams));
-  const profile = siteProfile();
+  const profile = await siteProfile();
 
   return (
     <>

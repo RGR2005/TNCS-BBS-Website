@@ -37,8 +37,8 @@ function seeOther(req: NextRequest, path: string, cookie?: { value: string; expi
   return res;
 }
 
-function signInWith(req: NextRequest, user: AdminUser, remember: boolean) {
-  const session = issueSession(user, {
+async function signInWith(req: NextRequest, user: AdminUser, remember: boolean) {
+  const session = await issueSession(user, {
     remember,
     userAgent: req.headers.get("user-agent") ?? "",
   });
@@ -61,12 +61,12 @@ export async function POST(req: NextRequest) {
 
   if (intent === "logout") {
     const token = req.cookies.get(SESSION_COOKIE)?.value;
-    if (token) revokeSession(token);
+    if (token) await revokeSession(token);
     return seeOther(req, "/admin/login", { value: "" });
   }
 
   if (intent === "setup") {
-    if (userCount() > 0) return seeOther(req, "/admin/login/exists");
+    if ((await userCount()) > 0) return seeOther(req, "/admin/login/exists");
 
     const name = value(form, "name").trim();
     const email = value(form, "email").trim().toLowerCase();
@@ -78,25 +78,25 @@ export async function POST(req: NextRequest) {
     }
     if (password !== confirm) return seeOther(req, "/admin/login/setup-match");
 
-    return signInWith(req, createUser({ name, email, password, role: "owner" }), false);
+    return signInWith(req, await createUser({ name, email, password, role: "owner" }), false);
   }
 
   const email = value(form, "email").trim();
   const password = value(form, "password");
   if (!email || !password) return seeOther(req, "/admin/login/missing");
-  if (attemptsBlocked(email)) return seeOther(req, "/admin/login/locked");
+  if (await attemptsBlocked(email)) return seeOther(req, "/admin/login/locked");
 
-  const user = signIn(email, password);
+  const user = await signIn(email, password);
   if (!user) {
-    recordAttempt(email, false);
+    await recordAttempt(email, false);
     return seeOther(req, "/admin/login/credentials");
   }
 
-  recordAttempt(email, true);
+  await recordAttempt(email, true);
 
   // When the desk is locked or frozen only super administrators get a session.
   // Credentials stay valid, so the notice can say so without leaking anything.
-  const control = getControl();
+  const control = await getControl();
   if (control.admin.mode !== "open" && !isSuperAdmin(user)) {
     return seeOther(req, "/admin/login/desk-closed");
   }

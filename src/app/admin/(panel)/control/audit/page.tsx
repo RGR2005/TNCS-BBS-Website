@@ -19,9 +19,9 @@ function group(action: string): string {
 
 export default async function AuditPage() {
   await requireSuperAdmin();
-  const rows = getDb()
+  const rows = (await getDb()
     .prepare("SELECT id, actor, action, detail, created_at FROM audit_log ORDER BY id DESC LIMIT 200")
-    .all() as AuditRow[];
+    .all()) as AuditRow[];
 
   return (
     <div className="mx-auto max-w-[1180px]">

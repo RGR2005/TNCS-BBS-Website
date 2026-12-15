@@ -17,18 +17,20 @@ const stash = join(root, ".export-stash");
 // links are covered by public/_redirects instead.
 // robots.ts and sitemap.ts are swapped for build-time versions, because route
 // segment config has to be a literal ("force-dynamic" live, "force-static" here).
-const SERVER_ONLY = ["admin", "api", join("projects", "[slug]"), "robots.ts", "sitemap.ts"];
+const SERVER_ONLY = ["admin", "api", "uploads", join("projects", "[slug]"), "robots.ts", "sitemap.ts"];
 const templates = join(root, "scripts", "static-export");
 const STATIC_ONLY = [
   { from: join(templates, "sample-files"), to: join(app, "sample-files") },
   { from: join(templates, "robots.ts"), to: join(app, "robots.ts") },
   { from: join(templates, "sitemap.ts"), to: join(app, "sitemap.ts") },
+  // Cloudflare Pages redirects; kept out of public/ so Netlify never sees them.
+  { from: join(templates, "_redirects"), to: join(root, "public", "_redirects") },
 ];
 
 if (existsSync(stash)) {
   console.error(
     `.export-stash/ already exists, so an earlier export did not finish.\n` +
-      `Move its contents back into src/app (admin, api, projects/[slug], robots.ts, sitemap.ts),\n` +
+      `Move its contents back into src/app (admin, api, uploads, projects/[slug], robots.ts, sitemap.ts),\n` +
       `delete src/app/sample-files and .export-stash, then run again.`
   );
   process.exit(1);

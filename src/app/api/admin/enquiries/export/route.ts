@@ -15,7 +15,7 @@ export async function GET(): Promise<Response> {
   const user = await currentUser();
   if (!user) return new Response("Not found", { status: 404 });
 
-  const rows = listEnquiries({ limit: 5000 });
+  const rows = await listEnquiries({ limit: 5000 });
   const header = [
     "Reference",
     "Received",

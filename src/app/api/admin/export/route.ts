@@ -33,7 +33,7 @@ export async function GET(): Promise<Response> {
   const dump: Record<string, unknown[]> = {};
 
   for (const table of TABLES) {
-    const rows = db.prepare(`SELECT * FROM ${table}`).all() as Record<string, unknown>[];
+    const rows = (await db.prepare(`SELECT * FROM ${table}`).all()) as Record<string, unknown>[];
     dump[table] = rows.map((row) => {
       const clean: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(row)) {
@@ -44,7 +44,7 @@ export async function GET(): Promise<Response> {
     });
   }
 
-  dump.users = (db.prepare("SELECT id, name, email, role, created_at FROM users").all() as unknown[]) ?? [];
+  dump.users = (await db.prepare("SELECT id, name, email, role, created_at FROM users").all()) ?? [];
 
   const body = JSON.stringify(
     {

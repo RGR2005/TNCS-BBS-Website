@@ -1,0 +1,51 @@
+# Netlify: the full site (public pages, admin, API) on the free plan.
+# Netlify detects Next.js and applies its adapter; this file only pins the
+# Node version and the cache rules. Secrets (TURSO_DATABASE_URL,
+# TURSO_AUTH_TOKEN) are set in the Netlify dashboard, never here.
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  # node:sqlite (used for the admin's database backup) needs Node 22.13 or newer.
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+# Shipped media rarely changes. A week of caching keeps repeat visits (and the
+# Cloudflare edge in front) from downloading the 10 MB hero film again, which
+# is what spends the free plan's bandwidth.
+[[headers]]
+  for = "/build.mp4"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/brand/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/drawings/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/img/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/stock/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/generated/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/uploads/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

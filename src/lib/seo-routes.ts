@@ -10,10 +10,10 @@ import { getControl } from "@/lib/control";
  * (scripts/static-export/).
  */
 
-export function robotsRules(): MetadataRoute.Robots {
+export async function robotsRules(): Promise<MetadataRoute.Robots> {
   // The super admin can pull the site out of search engines without closing it:
   // the whole tree becomes disallow, including the sitemap reference.
-  if (!getControl().features.index) {
+  if (!(await getControl()).features.index) {
     return { rules: [{ userAgent: "*", disallow: "/" }] };
   }
   return {
@@ -43,9 +43,9 @@ const staticRoutes: {
   { path: "/contact", priority: 0.8, changeFrequency: "monthly" },
 ];
 
-export function sitemapEntries(): MetadataRoute.Sitemap {
+export async function sitemapEntries(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
-  const samplesOn = getControl().features.samples;
+  const samplesOn = (await getControl()).features.samples;
   const routes = staticRoutes
     .filter((route) => samplesOn || route.path !== "/samples")
     .map((route) => ({
@@ -65,7 +65,7 @@ export function sitemapEntries(): MetadataRoute.Sitemap {
   let folderPages: MetadataRoute.Sitemap = [];
   try {
     folderPages = samplesOn
-      ? publishedFolders(listFolders()).map((folder) => ({
+      ? publishedFolders(await listFolders()).map((folder) => ({
           url: `${siteUrl}/samples/${folder.slug}`,
           lastModified: now,
           changeFrequency: "weekly" as const,

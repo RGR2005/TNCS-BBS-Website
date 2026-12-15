@@ -11,12 +11,10 @@ export default async function VisitorsRangePage({ params }: { params: Promise<{ 
   const { range } = await params;
   if (!VALID.has(range)) notFound();
   const days = parseRange(range);
-  return (
-    <VisitorsView
-      days={days}
-      summary={visitSummary(days)}
-      sessions={recentSessions(days, 60)}
-      live={recentSessions(days, 12, true)}
-    />
-  );
+  const [summary, sessions, live] = await Promise.all([
+    visitSummary(days),
+    recentSessions(days, 60),
+    recentSessions(days, 12, true),
+  ]);
+  return <VisitorsView days={days} summary={summary} sessions={sessions} live={live} />;
 }

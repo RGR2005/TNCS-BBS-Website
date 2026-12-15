@@ -15,11 +15,11 @@ import {
   type Folder,
 } from "@/lib/media";
 
-function coverFor(folder: Folder, folders: Folder[]): string {
+async function coverFor(folder: Folder, folders: Folder[]): Promise<string> {
   if (folder.coverPath) return folder.coverPath;
   const ids = [folder.id, ...descendantIds(folders, folder.id)];
   for (const id of ids) {
-    const image = listPublishedMedia(id).find((file) => file.mime.startsWith("image/"));
+    const image = (await listPublishedMedia(id)).find((file) => file.mime.startsWith("image/"));
     if (image) return previewFor(image);
   }
   return "";
@@ -65,12 +65,13 @@ function NestedSets({
  * The folders that actually exist in the file library, straight from the
  * media table — nothing here is a hand-written list of example sets.
  */
-export function LibrarySection({ copy }: { copy?: Copy }) {
-  const folders = listFolders();
+export async function LibrarySection({ copy }: { copy?: Copy }) {
+  const folders = await listFolders();
   const visible = publishedFolders(folders);
   const tops = childrenOf(visible, null);
   const totals = libraryTotals(folders);
   if (!tops.length) return null;
+  const covers = await Promise.all(tops.map((folder) => coverFor(folder, folders)));
 
   return (
     <section id="library" className="shell scroll-mt-24 py-20 md:py-28">
@@ -108,7 +109,7 @@ export function LibrarySection({ copy }: { copy?: Copy }) {
 
       <ul className="mt-12 grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
         {tops.map((folder, index) => {
-          const cover = coverFor(folder, folders);
+          const cover = covers[index];
           const files = totals.get(folder.id)?.files ?? 0;
           const bytes = totals.get(folder.id)?.bytes ?? 0;
           return (

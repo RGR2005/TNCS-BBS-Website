@@ -54,7 +54,7 @@ function clientKey(request: Request): string {
 export async function POST(request: Request) {
   // With the site in maintenance or frozen, the desk is shut: no new enquiries
   // are accepted, and the form sees a clear "closed" answer, not a crash.
-  const control = getControl();
+  const control = await getControl();
   if (!siteIsLive(control) || !control.features.enquiries) {
     return NextResponse.json(
       {
@@ -93,9 +93,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Some fields need attention.", fieldErrors: errors }, { status: 422 });
   }
 
-  const record = createEnquiry(draft, "website form", "website");
+  const record = await createEnquiry(draft, "website form", "website");
   countSave(key);
-  const saved = getEnquiry(record.id);
+  const saved = await getEnquiry(record.id);
   const delivery = saved ? await notifyEnquiry(saved, "website form") : { ok: false, detail: "" };
 
   return NextResponse.json(

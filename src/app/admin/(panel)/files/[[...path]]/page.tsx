@@ -4,6 +4,8 @@ import { PageHead, Card, EmptyState, formatDate } from "@/components/admin/ui";
 import { LibrarySearch } from "@/components/admin/library-search";
 import { PendingButton } from "@/components/admin/pending-button";
 import { MediaThumb } from "@/components/admin/media-thumb";
+import { SizedFileInput } from "@/components/admin/sized-file-input";
+import { ONLINE, ONLINE_MAX_BYTES } from "@/lib/storage";
 import { readFlash } from "@/lib/flash";
 import {
   assignCategoryAction,
@@ -29,6 +31,8 @@ import {
   libraryTotals,
   listFolders,
   listMedia,
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_LABEL,
   mediaTotals,
   previewFor,
   versioned,
@@ -50,10 +54,12 @@ export default async function FilesPage({ params }: { params: Promise<Params> })
   if (path[0] === "category" && path.length > 2) notFound();
   if (path.length > 1 && categoryFilter === null) notFound();
 
-  const folders = listFolders();
+  const [folders, library, categories] = await Promise.all([
+    listFolders(),
+    mediaTotals(),
+    listCategories(),
+  ]);
   const totals = libraryTotals(folders);
-  const library = mediaTotals();
-  const categories = listCategories();
   const categoryLabel = new Map(categories.map((category) => [category.id, category.name]));
   const categorySlug = new Map(categories.map((category) => [category.id, category.slug]));
   const control = await getControl();
@@ -88,7 +94,7 @@ export default async function FilesPage({ params }: { params: Promise<Params> })
   const currentId = folder?.id ?? null;
   const trail = folder ? folderTrail(folders, folder.id) : [];
   const subs = childrenOf(folders, currentId);
-  const files = listMedia(currentId);
+  const files = await listMedia(currentId);
   const flash = await readFlash();
 
   const activeCategory =
@@ -354,9 +360,10 @@ export default async function FilesPage({ params }: { params: Promise<Params> })
               <form action="/api/admin/upload" method="post" encType="multipart/form-data" className="space-y-3 p-4">
                 <input type="hidden" name="folderId" value={currentId ?? ""} />
                 <label className="block">
-                  <span className="a-field-label">Files · up to 25 MB each</span>
-                  <input
-                    type="file"
+                  <span className="a-field-label">Files · up to {MAX_UPLOAD_LABEL} each</span>
+                  <SizedFileInput
+                    maxEach={MAX_UPLOAD_BYTES}
+                    maxTotal={ONLINE ? ONLINE_MAX_BYTES : undefined}
                     name="files"
                     multiple
                     required
@@ -416,8 +423,8 @@ export default async function FilesPage({ params }: { params: Promise<Params> })
               </label>
               <label className="block">
                 <span className="a-field-label">Cover image (optional)</span>
-                <input
-                  type="file"
+                <SizedFileInput
+                  maxEach={MAX_UPLOAD_BYTES}
                   name="cover"
                   accept="image/png,image/jpeg,image/webp,image/svg+xml"
                   className="a-input mt-1 w-full py-2"
@@ -467,8 +474,8 @@ export default async function FilesPage({ params }: { params: Promise<Params> })
                 </label>
                 <label className="block">
                   <span className="a-field-label">Cover image (optional)</span>
-                  <input
-                    type="file"
+                  <SizedFileInput
+                    maxEach={MAX_UPLOAD_BYTES}
                     name="cover"
                     accept="image/png,image/jpeg,image/webp,image/svg+xml"
                     className="a-input mt-1 w-full py-2"
@@ -484,7 +491,7 @@ export default async function FilesPage({ params }: { params: Promise<Params> })
             </Card>
           ) : null}
 
-          {folder ? <FolderSettings folder={folder} /> : null}
+          {folder ? <FolderSettings folder={folder} categories={categories} /> : null}
 
           <CategoryManager categories={usage} unassigned={unassigned.length} active={activeCategory} />
 
@@ -495,7 +502,7 @@ export default async function FilesPage({ params }: { params: Promise<Params> })
   );
 }
 
-function FolderSettings({ folder }: { folder: Folder }) {
+function FolderSettings({ folder, categories }: { folder: Folder; categories: SampleCategory[] }) {
   return (
     <Card title="Folder details">
       <form action={updateFolderAction} className="space-y-3 p-4">
@@ -545,7 +552,7 @@ function FolderSettings({ folder }: { folder: Folder }) {
             className="a-input mt-1 w-full py-2"
           >
             <option value="">No category</option>
-            {listCategories().map((category) => (
+            {categories.map((category) => (
               <option key={category.id} value={category.id}>
                 {category.name}
               </option>
@@ -553,7 +560,7 @@ function FolderSettings({ folder }: { folder: Folder }) {
           </select>
           <span className="mt-1 block text-[11px] text-faint">
             {(() => {
-              const category = listCategories().find((item) => item.id === folder.categoryId);
+              const category = categories.find((item) => item.id === folder.categoryId);
               const pages = category ? servicesForCategory(category.slug) : [];
               return pages.length
                 ? `Shown on ${pages.map((page) => `/services/${page.slug}`).join(" and ")} once this folder and its files are published.`
@@ -573,8 +580,8 @@ function FolderSettings({ folder }: { folder: Folder }) {
         <input type="hidden" name="folderId" value={folder.id} />
         <label className="block">
           <span className="a-field-label">Upload cover image</span>
-          <input
-            type="file"
+          <SizedFileInput
+            maxEach={MAX_UPLOAD_BYTES}
             name="cover"
             accept="image/png,image/jpeg,image/webp,image/svg+xml"
             required
@@ -693,12 +700,11 @@ function FileRow({ file, folderId }: { file: MediaFile; folderId: number | null 
 }
 
 async function FileEditor({ fileId }: { fileId: number }) {
-  const file = getMedia(fileId);
+  const file = await getMedia(fileId);
   if (!file) notFound();
 
-  const folders = listFolders();
+  const [folders, siblings] = await Promise.all([listFolders(), listMedia(file.folderId)]);
   const folder = file.folderId ? folders.find((item) => item.id === file.folderId) ?? null : null;
-  const siblings = listMedia(file.folderId);
   const images = siblings.filter((item) => item.mime.startsWith("image/") && item.path !== file.path);
   const preview = previewFor(file);
   const kind = fileKind(file.mime, file.path);

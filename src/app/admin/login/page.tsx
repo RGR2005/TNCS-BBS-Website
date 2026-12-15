@@ -19,7 +19,7 @@ export default async function LoginPage({
 }) {
   const signedIn = await currentUser();
   const params = await searchParams;
-  const firstRun = userCount() === 0;
+  const firstRun = (await userCount()) === 0;
   const error = params.error ? ERRORS[params.error] : "";
 
   return (

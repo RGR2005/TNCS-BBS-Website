@@ -1,7 +1,7 @@
-import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { extname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { getDb, logAudit } from "@/lib/db";
+import { deleteFile, ONLINE, ONLINE_MAX_BYTES, readStoredFile, saveFile } from "@/lib/storage";
 
 export type Folder = {
   id: number;
@@ -40,8 +40,6 @@ export type MediaFile = {
 
 type Row = Record<string, string | number | null>;
 
-const UPLOAD_ROOT = resolve("public/uploads");
-
 const ALLOWED = new Map<string, string>([
   [".pdf", "application/pdf"],
   [".png", "image/png"],
@@ -57,7 +55,9 @@ const ALLOWED = new Map<string, string>([
   [".txt", "text/plain"],
 ]);
 
-export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+/** 25 MB on this machine; online the server's request limit allows about 4 MB per file. */
+export const MAX_UPLOAD_BYTES = ONLINE ? ONLINE_MAX_BYTES : 25 * 1024 * 1024;
+export const MAX_UPLOAD_LABEL = `${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB`;
 
 export function slugify(value: string): string {
   const text = value
@@ -85,27 +85,27 @@ function withSlugs(folders: Folder[]): Folder[] {
   });
 }
 
-export function listFolders(): Folder[] {
-  const rows = getDb()
+export async function listFolders(): Promise<Folder[]> {
+  const rows = (await getDb()
     .prepare(
       `SELECT f.*, (SELECT COUNT(*) FROM media m WHERE m.folder_id = f.id) AS file_count,
               (SELECT COALESCE(SUM(m.bytes), 0) FROM media m WHERE m.folder_id = f.id) AS bytes
        FROM folders f ORDER BY f.sort_order ASC, f.name COLLATE NOCASE ASC`
     )
-    .all() as Row[];
+    .all()) as Row[];
   return withSlugs(rows.map(toFolder));
 }
 
-export function getFolder(id: number): Folder | null {
-  return listFolders().find((folder) => folder.id === id) ?? null;
+export async function getFolder(id: number): Promise<Folder | null> {
+  return (await listFolders()).find((folder) => folder.id === id) ?? null;
 }
 
-export function getFolderBySlug(slug: string): Folder | null {
-  return listFolders().find((folder) => folder.slug === slug) ?? null;
+export async function getFolderBySlug(slug: string): Promise<Folder | null> {
+  return (await listFolders()).find((folder) => folder.slug === slug) ?? null;
 }
 
-export function getMedia(id: number): MediaFile | null {
-  const row = getDb().prepare("SELECT * FROM media WHERE id = ?").get(id) as Row | undefined;
+export async function getMedia(id: number): Promise<MediaFile | null> {
+  const row = (await getDb().prepare("SELECT * FROM media WHERE id = ?").get(id)) as Row | undefined;
   return row ? toMedia(row) : null;
 }
 
@@ -187,19 +187,19 @@ export function publishedFolders(folders: Folder[]): Folder[] {
   return folders.filter((folder) => visible.has(folder.id));
 }
 
-export function listMedia(folderId: number | null): MediaFile[] {
-  const statement =
-    folderId === null
-      ? getDb().prepare("SELECT * FROM media WHERE folder_id IS NULL ORDER BY sort_order ASC, name COLLATE NOCASE ASC")
-      : getDb().prepare(
-          "SELECT * FROM media WHERE folder_id = ? ORDER BY sort_order ASC, name COLLATE NOCASE ASC"
-        );
-  const rows = (folderId === null ? statement.all() : statement.all(folderId)) as Row[];
+export async function listMedia(folderId: number | null): Promise<MediaFile[]> {
+  const rows = (folderId === null
+    ? await getDb()
+        .prepare("SELECT * FROM media WHERE folder_id IS NULL ORDER BY sort_order ASC, name COLLATE NOCASE ASC")
+        .all()
+    : await getDb()
+        .prepare("SELECT * FROM media WHERE folder_id = ? ORDER BY sort_order ASC, name COLLATE NOCASE ASC")
+        .all(folderId)) as Row[];
   return rows.map(toMedia);
 }
 
-export function listPublishedMedia(folderId: number | null): MediaFile[] {
-  return listMedia(folderId).filter((file) => file.published);
+export async function listPublishedMedia(folderId: number | null): Promise<MediaFile[]> {
+  return (await listMedia(folderId)).filter((file) => file.published);
 }
 
 function toMedia(row: Row): MediaFile {
@@ -243,41 +243,51 @@ export function previewFor(file: MediaFile): string {
  * A 400 dpi A3 scan is 16 megapixels and 1.3 MB — far too heavy to draw as a
  * 60 px thumbnail, where slow decodes and timeouts show up as a broken image.
  * Every uploaded image gets a 1400 px WebP beside it for lists and cards;
- * OPEN and DOWNLOAD still hand over the original.
+ * OPEN and DOWNLOAD still hand over the original. Pass the bytes when they are
+ * already in hand (a fresh upload), so the original is not read back.
  */
-export async function makePreview(file: { path: string; mime: string }): Promise<string> {
+export async function makePreview(
+  file: { path: string; mime: string },
+  bytes?: Uint8Array
+): Promise<string> {
   if (!file.mime.startsWith("image/") || file.mime === "image/svg+xml") return "";
-  const root = resolve("public");
-  const source = join(root, file.path.replace(/^\//, ""));
-  const target = source.replace(/\.[a-z0-9]+$/i, "-preview.webp");
+  const target = file.path.replace(/\.[a-z0-9]+$/i, "-preview.webp");
+  if (target === file.path) return "";
   try {
+    const source = bytes ?? (await readStoredFile(file.path));
+    if (!source) return "";
     const sharp = (await import("sharp")).default;
-    await sharp(source).rotate().resize({ width: 1400, withoutEnlargement: true }).webp({ quality: 82 }).toFile(target);
-    return `/${target.slice(root.length + 1).split("\\").join("/")}`;
+    const preview = await sharp(source)
+      .rotate()
+      .resize({ width: 1400, withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer();
+    await saveFile(target, new Uint8Array(preview));
+    return target;
   } catch {
     return "";
   }
 }
 
-export function createFolder(
+export async function createFolder(
   name: string,
   parentId: number | null,
   actor: string,
   categoryId = 0
-): number {
+): Promise<number> {
   const clean = name.trim().slice(0, 80) || "Untitled folder";
-  const result = getDb()
+  const result = await getDb()
     .prepare("INSERT INTO folders (name, parent_id, slug, category_id, created_at) VALUES (?, ?, ?, ?, ?)")
     .run(clean, parentId, slugify(clean), categoryId > 0 ? categoryId : 0, new Date().toISOString());
-  logAudit(actor, "folder.create", clean);
+  await logAudit(actor, "folder.create", clean);
   return Number(result.lastInsertRowid);
 }
 
-export function renameFolder(id: number, name: string, actor: string): void {
+export async function renameFolder(id: number, name: string, actor: string): Promise<void> {
   const clean = name.trim().slice(0, 80);
   if (!clean) return;
-  getDb().prepare("UPDATE folders SET name = ? WHERE id = ?").run(clean, id);
-  logAudit(actor, "folder.rename", `${id} → ${clean}`);
+  await getDb().prepare("UPDATE folders SET name = ? WHERE id = ?").run(clean, id);
+  await logAudit(actor, "folder.rename", `${id} → ${clean}`);
 }
 
 export type FolderPatch = {
@@ -291,7 +301,7 @@ export type FolderPatch = {
   categoryId?: number;
 };
 
-export function updateFolder(id: number, patch: FolderPatch, actor: string): void {
+export async function updateFolder(id: number, patch: FolderPatch, actor: string): Promise<void> {
   const sets: string[] = [];
   const values: Array<string | number | null> = [];
   if (patch.name !== undefined) {
@@ -331,57 +341,59 @@ export function updateFolder(id: number, patch: FolderPatch, actor: string): voi
   }
   if (!sets.length) return;
   values.push(id);
-  getDb().prepare(`UPDATE folders SET ${sets.join(", ")} WHERE id = ?`).run(...values);
-  logAudit(actor, "folder.update", String(id));
+  await getDb().prepare(`UPDATE folders SET ${sets.join(", ")} WHERE id = ?`).run(...values);
+  await logAudit(actor, "folder.update", String(id));
 }
 
-export function deleteFolder(id: number, actor: string): void {
-  const folders = listFolders();
+export async function deleteFolder(id: number, actor: string): Promise<void> {
+  const folders = await listFolders();
   const ids = [id, ...descendantIds(folders, id)];
   for (const folderId of ids) {
-    for (const file of listMedia(folderId)) {
-      removeFileFromDisk(file.path);
-      if (file.previewPath && file.previewPath !== file.path) removeFileFromDisk(file.previewPath);
+    for (const file of await listMedia(folderId)) {
+      await deleteFile(file.path);
+      if (file.previewPath && file.previewPath !== file.path) await deleteFile(file.previewPath);
     }
-    getDb().prepare("DELETE FROM media WHERE folder_id = ?").run(folderId);
+    await getDb().prepare("DELETE FROM media WHERE folder_id = ?").run(folderId);
   }
   for (const folderId of ids) {
-    const row = getDb().prepare("SELECT cover_path FROM folders WHERE id = ?").get(folderId) as
+    const row = (await getDb().prepare("SELECT cover_path FROM folders WHERE id = ?").get(folderId)) as
       | { cover_path: string }
       | undefined;
-    if (row?.cover_path) removePreviewPair(row.cover_path);
-    getDb().prepare("DELETE FROM folders WHERE id = ?").run(folderId);
+    if (row?.cover_path) await removePreviewPair(row.cover_path);
+    await getDb().prepare("DELETE FROM folders WHERE id = ?").run(folderId);
   }
-  logAudit(actor, "folder.delete", ids.join(","));
+  await logAudit(actor, "folder.delete", ids.join(","));
 }
 
-export function setFolderCover(id: number, path: string, actor: string): void {
-  const row = getDb().prepare("SELECT cover_path FROM folders WHERE id = ?").get(id) as
+export async function setFolderCover(id: number, path: string, actor: string): Promise<void> {
+  const row = (await getDb().prepare("SELECT cover_path FROM folders WHERE id = ?").get(id)) as
     | { cover_path: string }
     | undefined;
   const previous = row?.cover_path ?? "";
-  getDb().prepare("UPDATE folders SET cover_path = ? WHERE id = ?").run(path, id);
-  if (previous && previous !== path) removePreviewPair(previous);
-  logAudit(actor, "folder.cover", `${id} → ${path}`);
+  await getDb().prepare("UPDATE folders SET cover_path = ? WHERE id = ?").run(path, id);
+  if (previous && previous !== path) await removePreviewPair(previous);
+  await logAudit(actor, "folder.cover", `${id} → ${path}`);
 }
 
 /** Folder covers live outside the library so they never show up as client files. */
-export function saveFolderCover(input: { name: string; bytes: Uint8Array; mime: string }, actor: string): string {
+export async function saveFolderCover(
+  input: { name: string; bytes: Uint8Array; mime: string },
+  actor: string
+): Promise<string> {
   const ext = extname(input.name).toLowerCase();
   const mime = ALLOWED.get(ext);
   if (!mime || !mime.startsWith("image/")) {
     throw new Error("Pick a PNG, JPG, WebP or SVG cover image.");
   }
   if (input.bytes.byteLength > MAX_UPLOAD_BYTES) {
-    throw new Error("Covers are capped at 25 MB.");
+    throw new Error(`Covers are capped at ${MAX_UPLOAD_LABEL}.`);
   }
-  const dir = join(UPLOAD_ROOT, "covers");
-  mkdirSync(dir, { recursive: true });
   const stem = slugify(input.name.replace(/\.[a-z0-9]+$/i, "")) || "cover";
   const stored = `${stem}-${randomBytes(4).toString("hex")}${ext}`;
-  writeFileSync(join(dir, stored), input.bytes);
-  logAudit(actor, "folder.cover.upload", stored);
-  return `/uploads/covers/${stored}`;
+  const path = `/uploads/covers/${stored}`;
+  await saveFile(path, input.bytes);
+  await logAudit(actor, "folder.cover.upload", stored);
+  return path;
 }
 
 export type UploadInput = {
@@ -396,7 +408,7 @@ export type UploadInput = {
   previewPath?: string;
 };
 
-export function saveUpload(input: UploadInput, actor: string): MediaFile {
+export async function saveUpload(input: UploadInput, actor: string): Promise<MediaFile> {
   const safeName = input.name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
   const ext = extname(safeName).toLowerCase();
   const mime = ALLOWED.get(ext);
@@ -404,13 +416,10 @@ export function saveUpload(input: UploadInput, actor: string): MediaFile {
     throw new Error(`That file type is not allowed. Use PDF, PNG, JPG, WebP, SVG, DWG, DXF, XLSX, CSV or ZIP.`);
   }
   if (input.bytes.byteLength > MAX_UPLOAD_BYTES) {
-    throw new Error("Files are capped at 25 MB.");
+    throw new Error(`Files are capped at ${MAX_UPLOAD_LABEL}.`);
   }
 
   const month = new Date().toISOString().slice(0, 7);
-  const dir = join(UPLOAD_ROOT, month);
-  mkdirSync(dir, { recursive: true });
-
   const stem = safeName
     .slice(0, safeName.length - ext.length)
     .replace(/[^\w]+/g, "-")
@@ -418,13 +427,13 @@ export function saveUpload(input: UploadInput, actor: string): MediaFile {
     .toLowerCase()
     .slice(0, 50) || "file";
   const stored = `${stem}-${randomBytes(4).toString("hex")}${ext}`;
-  const absolute = join(dir, stored);
-  writeFileSync(absolute, input.bytes);
-
   const publicPath = `/uploads/${month}/${stored}`;
+  await saveFile(publicPath, input.bytes);
+
   const title = (input.title ?? "").trim().slice(0, 120) || readableTitle(safeName);
   const now = new Date().toISOString();
-  const result = getDb()
+  const sortOrder = await nextSortOrder(input.folderId);
+  const result = await getDb()
     .prepare(
       `INSERT INTO media (folder_id, name, path, mime, bytes, alt, title, description, sheet_no,
                           preview_path, sort_order, published, created_at)
@@ -441,12 +450,12 @@ export function saveUpload(input: UploadInput, actor: string): MediaFile {
       (input.description ?? "").trim().slice(0, 600),
       (input.sheetNo ?? "").trim().slice(0, 24),
       (input.previewPath ?? "").trim(),
-      nextSortOrder(input.folderId),
+      sortOrder,
       input.published === false ? 0 : 1,
       now
     );
 
-  logAudit(actor, "media.upload", publicPath);
+  await logAudit(actor, "media.upload", publicPath);
   return {
     id: Number(result.lastInsertRowid),
     folderId: input.folderId,
@@ -459,7 +468,7 @@ export function saveUpload(input: UploadInput, actor: string): MediaFile {
     mime,
     bytes: input.bytes.byteLength,
     alt: (input.alt ?? "").trim(),
-    sortOrder: nextSortOrder(input.folderId),
+    sortOrder,
     published: input.published !== false,
     createdAt: now,
   };
@@ -474,20 +483,20 @@ function readableTitle(fileName: string): string {
     .slice(0, 120);
 }
 
-export function nextSortOrder(folderId: number | null): number {
-  const row = (
-    folderId === null
-      ? getDb().prepare("SELECT COALESCE(MAX(sort_order), 0) AS n FROM media WHERE folder_id IS NULL").get()
-      : getDb().prepare("SELECT COALESCE(MAX(sort_order), 0) AS n FROM media WHERE folder_id = ?").get(folderId)
-  ) as { n: number } | undefined;
+export async function nextSortOrder(folderId: number | null): Promise<number> {
+  const row = (folderId === null
+    ? await getDb().prepare("SELECT COALESCE(MAX(sort_order), 0) AS n FROM media WHERE folder_id IS NULL").get()
+    : await getDb()
+        .prepare("SELECT COALESCE(MAX(sort_order), 0) AS n FROM media WHERE folder_id = ?")
+        .get(folderId)) as { n: number } | undefined;
   return Number(row?.n ?? 0) + 10;
 }
 
-export function renameMedia(id: number, name: string, actor: string): void {
+export async function renameMedia(id: number, name: string, actor: string): Promise<void> {
   const clean = name.trim().slice(0, 120);
   if (!clean) return;
-  getDb().prepare("UPDATE media SET name = ? WHERE id = ?").run(clean, id);
-  logAudit(actor, "media.rename", `${id} → ${clean}`);
+  await getDb().prepare("UPDATE media SET name = ? WHERE id = ?").run(clean, id);
+  await logAudit(actor, "media.rename", `${id} → ${clean}`);
 }
 
 export type MediaPatch = {
@@ -502,7 +511,7 @@ export type MediaPatch = {
   published?: boolean;
 };
 
-export function updateMedia(id: number, patch: MediaPatch, actor: string): void {
+export async function updateMedia(id: number, patch: MediaPatch, actor: string): Promise<void> {
   const sets: string[] = [];
   const values: Array<string | number | null> = [];
   if (patch.name !== undefined) {
@@ -546,45 +555,42 @@ export function updateMedia(id: number, patch: MediaPatch, actor: string): void 
   }
   if (!sets.length) return;
   values.push(id);
-  getDb().prepare(`UPDATE media SET ${sets.join(", ")} WHERE id = ?`).run(...values);
-  logAudit(actor, "media.update", String(id));
+  await getDb().prepare(`UPDATE media SET ${sets.join(", ")} WHERE id = ?`).run(...values);
+  await logAudit(actor, "media.update", String(id));
 }
 
-export function deleteMedia(id: number, actor: string): void {
-  const row = getDb().prepare("SELECT path, preview_path FROM media WHERE id = ?").get(id) as
+export async function deleteMedia(id: number, actor: string): Promise<void> {
+  const row = (await getDb().prepare("SELECT path, preview_path FROM media WHERE id = ?").get(id)) as
     | { path: string; preview_path: string | number | null }
     | undefined;
   if (!row) return;
-  removeFileFromDisk(row.path);
+  await deleteFile(row.path);
   const preview = String(row.preview_path ?? "");
-  if (preview && preview !== row.path) removeFileFromDisk(preview);
-  getDb().prepare("DELETE FROM media WHERE id = ?").run(id);
-  logAudit(actor, "media.delete", row.path);
+  if (preview && preview !== row.path) await deleteFile(preview);
+  await getDb().prepare("DELETE FROM media WHERE id = ?").run(id);
+  await logAudit(actor, "media.delete", row.path);
 }
 
 /** A stored image is usually a `-preview.webp` beside its original; removing one removes both. */
-function removePreviewPair(publicPath: string): void {
-  removeFileFromDisk(publicPath);
+async function removePreviewPair(publicPath: string): Promise<void> {
+  // A cover chosen from the library is that file's own path: it still belongs
+  // to a library row, so it is not the cover's to delete.
   const base = publicPath.replace(/-preview(\.[a-z0-9]+)$/i, "$1");
-  if (base !== publicPath) removeFileFromDisk(base);
+  const owned = (await getDb()
+    .prepare("SELECT 1 FROM media WHERE path IN (?, ?) OR preview_path IN (?, ?) LIMIT 1")
+    .get(publicPath, base, publicPath, base)) as unknown;
+  if (owned) return;
+  await deleteFile(publicPath);
+  if (base !== publicPath) await deleteFile(base);
 }
 
-function removeFileFromDisk(publicPath: string): void {
-  if (!publicPath.startsWith("/uploads/")) return;
-  const absolute = join(resolve("public"), publicPath.replace(/^\//, ""));
-  if (!absolute.startsWith(UPLOAD_ROOT)) return;
-  try {
-    if (statSync(absolute).isFile()) rmSync(absolute);
-  } catch {
-    // Already gone; the database row is what matters.
-  }
-}
-
-export function mediaTotals(): { folders: number; files: number; bytes: number } {
-  const folders = getDb().prepare("SELECT COUNT(*) AS n FROM folders").get() as { n: number };
-  const files = getDb()
-    .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM media")
-    .get() as { n: number; bytes: number };
+export async function mediaTotals(): Promise<{ folders: number; files: number; bytes: number }> {
+  const [folders, files] = await Promise.all([
+    getDb().prepare("SELECT COUNT(*) AS n FROM folders").get() as Promise<{ n: number }>,
+    getDb()
+      .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes FROM media")
+      .get() as Promise<{ n: number; bytes: number }>,
+  ]);
   return { folders: Number(folders.n), files: Number(files.n), bytes: Number(files.bytes) };
 }
 

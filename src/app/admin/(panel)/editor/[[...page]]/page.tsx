@@ -28,16 +28,25 @@ export default async function EditorPage({
     : CONTENT_PAGES[0];
   if (!page) notFound();
 
+  const [values, published, keys, count, publishedAt, sections] = await Promise.all([
+    draftContent(),
+    publishedContent(),
+    pendingKeys(),
+    pendingChanges(),
+    lastPublishedAt(),
+    listSections(page.id),
+  ]);
+
   return (
     <VisualEditor
       pages={CONTENT_PAGES}
       page={page}
-      initialValues={draftContent()}
-      initialPublished={publishedContent()}
-      initialPendingKeys={pendingKeys()}
-      initialPendingCount={pendingChanges()}
-      initialPublishedAt={lastPublishedAt()}
-      initialSections={listSections(page.id)}
+      initialValues={values}
+      initialPublished={published}
+      initialPendingKeys={keys}
+      initialPendingCount={count}
+      initialPublishedAt={publishedAt}
+      initialSections={sections}
     />
   );
 }

@@ -29,11 +29,15 @@ function waNumber(phone: string): string {
 
 export default async function EnquiryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const enquiry = getEnquiry(Number(id));
+  const enquiry = await getEnquiry(Number(id));
   if (!enquiry) notFound();
 
-  const notes = listNotes(enquiry.id);
-  const events = listEnquiryEvents(enquiry.id);
+  const [notes, events, configured, recipient] = await Promise.all([
+    listNotes(enquiry.id),
+    listEnquiryEvents(enquiry.id),
+    mailConfigured(),
+    notificationRecipient(),
+  ]);
   const flash = await readFlash();
   const subject = encodeURIComponent(`Re: ${enquiry.reference} — ${enquiry.scope}`);
   const replyBody = encodeURIComponent(
@@ -249,9 +253,9 @@ export default async function EnquiryPage({ params }: { params: Promise<{ id: st
                   <span className={enquiry.notifyError ? "text-accent" : "text-ink-2"}>{notifyState}</span>
                 </p>
                 <p className="text-[11px] leading-relaxed text-faint">
-                  {mailConfigured() ? (
+                  {configured ? (
                     <>
-                      Goes to {notificationRecipient() || "no address set"}. Change it on the{" "}
+                      Goes to {recipient || "no address set"}. Change it on the{" "}
                       <Link href="/admin/mail" className="underline underline-offset-2">
                         Mail screen
                       </Link>

@@ -19,7 +19,7 @@ export async function updateBrandAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const id = Number(formData.get("id"));
   if (!Number.isFinite(id)) redirect("/admin/brand");
-  updateBrandAsset(
+  await updateBrandAsset(
     id,
     {
       name: String(formData.get("name") ?? ""),
@@ -37,7 +37,7 @@ export async function updateBrandAction(formData: FormData): Promise<void> {
 export async function deleteBrandAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const id = Number(formData.get("id"));
-  if (Number.isFinite(id)) deleteBrandAsset(id, user.email);
+  if (Number.isFinite(id)) await deleteBrandAsset(id, user.email);
   revalidatePath("/admin/brand");
   revalidatePath("/", "layout");
   redirect("/admin/brand");

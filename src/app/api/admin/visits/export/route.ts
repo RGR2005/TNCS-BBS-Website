@@ -12,7 +12,7 @@ export async function GET(request: Request): Promise<Response> {
   if (!user) return new Response("Not found", { status: 404 });
 
   const days = parseRange(new URL(request.url).searchParams.get("days") ?? undefined);
-  const [header, ...rows] = exportVisits(days);
+  const [header, ...rows] = await exportVisits(days);
   const lines = [header.join(","), ...rows.map((row) => row.map(cell).join(","))];
   const csv = `\uFEFF${lines.join("\r\n")}\r\n`;
   const stamp = new Date().toISOString().slice(0, 10);

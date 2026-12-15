@@ -1,5 +1,5 @@
 import { getDb, logAudit } from "@/lib/db";
-import { saveQuote, type QuoteInput } from "@/lib/quote-store";
+import { saveQuote, type QuoteInput, type QuoteRecord } from "@/lib/quote-store";
 
 export const ENQUIRY_STATUSES = ["new", "triage", "quoted", "won", "lost"] as const;
 export type EnquiryStatus = (typeof ENQUIRY_STATUSES)[number];
@@ -69,7 +69,9 @@ const SELECT = `
   SELECT q.*, (SELECT COUNT(*) FROM enquiry_notes n WHERE n.quote_id = q.id) AS note_count
   FROM quote_requests q`;
 
-export function listEnquiries(filter: { status?: string; q?: string; limit?: number } = {}): Enquiry[] {
+export async function listEnquiries(
+  filter: { status?: string; q?: string; limit?: number } = {}
+): Promise<Enquiry[]> {
   const clauses: string[] = [];
   const params: Array<string | number> = [];
 
@@ -89,21 +91,21 @@ export function listEnquiries(filter: { status?: string; q?: string; limit?: num
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
   params.push(limit);
 
-  const rows = getDb()
+  const rows = (await getDb()
     .prepare(`${SELECT}${where} ORDER BY q.id DESC LIMIT ?`)
-    .all(...params) as Row[];
+    .all(...params)) as Row[];
   return rows.map(toEnquiry);
 }
 
-export function getEnquiry(id: number): Enquiry | null {
-  const row = getDb().prepare(`${SELECT} WHERE q.id = ?`).get(id) as Row | undefined;
+export async function getEnquiry(id: number): Promise<Enquiry | null> {
+  const row = (await getDb().prepare(`${SELECT} WHERE q.id = ?`).get(id)) as Row | undefined;
   return row ? toEnquiry(row) : null;
 }
 
-export function statusCounts(): Record<EnquiryStatus, number> {
-  const rows = getDb()
+export async function statusCounts(): Promise<Record<EnquiryStatus, number>> {
+  const rows = (await getDb()
     .prepare("SELECT status, COUNT(*) AS n FROM quote_requests GROUP BY status")
-    .all() as Array<{ status: string; n: number }>;
+    .all()) as Array<{ status: string; n: number }>;
   const out = { new: 0, triage: 0, quoted: 0, won: 0, lost: 0 } as Record<EnquiryStatus, number>;
   for (const row of rows) {
     if ((ENQUIRY_STATUSES as readonly string[]).includes(row.status)) {
@@ -113,20 +115,16 @@ export function statusCounts(): Record<EnquiryStatus, number> {
   return out;
 }
 
-export function setEnquiryStatus(
-  id: number,
-  status: EnquiryStatus,
-  actor: string
-): void {
-  getDb().prepare("UPDATE quote_requests SET status = ? WHERE id = ?").run(status, id);
-  logAudit(actor, "enquiry.status", `${id} → ${status}`);
+export async function setEnquiryStatus(id: number, status: EnquiryStatus, actor: string): Promise<void> {
+  await getDb().prepare("UPDATE quote_requests SET status = ? WHERE id = ?").run(status, id);
+  await logAudit(actor, "enquiry.status", `${id} → ${status}`);
 }
 
-export function setEnquiryMeta(
+export async function setEnquiryMeta(
   id: number,
   meta: { priority?: string; assignee?: string; followUpAt?: string },
   actor: string
-): void {
+): Promise<void> {
   const sets: string[] = [];
   const params: Array<string | number> = [];
   if (meta.priority !== undefined) {
@@ -143,18 +141,18 @@ export function setEnquiryMeta(
   }
   if (!sets.length) return;
   params.push(id);
-  getDb().prepare(`UPDATE quote_requests SET ${sets.join(", ")} WHERE id = ?`).run(...params);
-  logAudit(actor, "enquiry.meta", `${id} ${JSON.stringify(meta)}`);
+  await getDb().prepare(`UPDATE quote_requests SET ${sets.join(", ")} WHERE id = ?`).run(...params);
+  await logAudit(actor, "enquiry.meta", `${id} ${JSON.stringify(meta)}`);
 }
 
 export type EnquiryNote = { id: number; author: string; body: string; createdAt: string };
 
-export function listNotes(quoteId: number): EnquiryNote[] {
-  const rows = getDb()
+export async function listNotes(quoteId: number): Promise<EnquiryNote[]> {
+  const rows = (await getDb()
     .prepare(
       "SELECT id, author, body, created_at FROM enquiry_notes WHERE quote_id = ? ORDER BY id DESC"
     )
-    .all(quoteId) as Row[];
+    .all(quoteId)) as Row[];
   return rows.map((row) => ({
     id: Number(row.id),
     author: String(row.author),
@@ -163,39 +161,43 @@ export function listNotes(quoteId: number): EnquiryNote[] {
   }));
 }
 
-export function addNote(quoteId: number, body: string, author: string): void {
+export async function addNote(quoteId: number, body: string, author: string): Promise<void> {
   const clean = body.trim();
-  getDb()
+  await getDb()
     .prepare("INSERT INTO enquiry_notes (quote_id, author, body, created_at) VALUES (?, ?, ?, ?)")
     .run(quoteId, author, clean, new Date().toISOString());
-  logAudit(author, "enquiry.note", `${quoteId} ${clean.slice(0, 140)}`);
+  await logAudit(author, "enquiry.note", `${quoteId} ${clean.slice(0, 140)}`);
 }
 
-export function createEnquiry(input: QuoteInput, actor: string, source = "website") {
-  const record = saveQuote(input, source);
-  logAudit(actor, "enquiry.create", `${record.id} ${record.reference} from ${source}`);
+export async function createEnquiry(
+  input: QuoteInput,
+  actor: string,
+  source = "website"
+): Promise<QuoteRecord> {
+  const record = await saveQuote(input, source);
+  await logAudit(actor, "enquiry.create", `${record.id} ${record.reference} from ${source}`);
   return record;
 }
 
-export function recordNotification(id: number, actor: string, error: string): void {
+export async function recordNotification(id: number, actor: string, error: string): Promise<void> {
   const at = error ? "" : new Date().toISOString();
-  getDb()
+  await getDb()
     .prepare("UPDATE quote_requests SET notified_at = ?, notify_error = ? WHERE id = ?")
     .run(at, error, id);
-  logAudit(actor, "enquiry.notify", `${id} ${error ? `failed: ${error}` : "sent"}`);
+  await logAudit(actor, "enquiry.notify", `${id} ${error ? `failed: ${error}` : "sent"}`);
 }
 
 export type EnquiryEvent = { id: number; actor: string; action: string; detail: string; createdAt: string };
 
 /** Status moves, note adds and notification attempts for one enquiry. */
-export function listEnquiryEvents(id: number): EnquiryEvent[] {
-  const rows = getDb()
+export async function listEnquiryEvents(id: number): Promise<EnquiryEvent[]> {
+  const rows = (await getDb()
     .prepare(
       `SELECT id, actor, action, detail, created_at FROM audit_log
        WHERE action LIKE 'enquiry.%' AND (detail LIKE ? OR detail LIKE ?)
        ORDER BY id DESC LIMIT 40`
     )
-    .all(`${id} %`, `${id} →%`) as Row[];
+    .all(`${id} %`, `${id} →%`)) as Row[];
   return rows.map((row) => ({
     id: Number(row.id),
     actor: String(row.actor),
@@ -205,20 +207,20 @@ export function listEnquiryEvents(id: number): EnquiryEvent[] {
   }));
 }
 
-export function unnotifiedCount(): number {
-  const row = getDb()
+export async function unnotifiedCount(): Promise<number> {
+  const row = (await getDb()
     .prepare("SELECT COUNT(*) AS n FROM quote_requests WHERE notified_at = '' AND status = 'new'")
-    .get() as { n: number } | undefined;
+    .get()) as { n: number } | undefined;
   return Number(row?.n ?? 0);
 }
 
-export function overdueFollowUps(): Enquiry[] {
+export async function overdueFollowUps(): Promise<Enquiry[]> {
   const now = new Date().toISOString().slice(0, 10);
-  const rows = getDb()
+  const rows = (await getDb()
     .prepare(
       `${SELECT} WHERE q.follow_up_at <> '' AND q.follow_up_at <= ? AND q.status NOT IN ('won','lost')
        ORDER BY q.follow_up_at ASC LIMIT 5`
     )
-    .all(now) as Row[];
+    .all(now)) as Row[];
   return rows.map(toEnquiry);
 }

@@ -62,12 +62,12 @@ export async function changePasswordAction(form: FormData): Promise<void> {
   const password = text(form, "password");
   const confirm = text(form, "confirm");
 
-  if (!signIn(user.email, current)) redirect("/admin/settings/status/password-current");
+  if (!(await signIn(user.email, current))) redirect("/admin/settings/status/password-current");
   if (password.length < 10) redirect("/admin/settings/status/password-short");
   if (password !== confirm) redirect("/admin/settings/status/password-match");
   if (password === current) redirect("/admin/settings/status/password-same");
 
-  setPassword(user.id, password, user.email, await currentSessionToken());
+  await setPassword(user.id, password, user.email, await currentSessionToken());
   redirect("/admin/settings/status/password-changed");
 }
 
@@ -80,15 +80,15 @@ export async function saveContentAction(form: FormData): Promise<void> {
     values[key] = value;
   }
 
-  const { errors } = saveDraft(values, user.email);
+  const { errors } = await saveDraft(values, user.email);
 
   if (intent === "publish") {
-    publishDraft(user.email);
+    await publishDraft(user.email);
     revalidatePath("/");
     redirect("/admin/content?published=1");
   }
   if (intent === "discard") {
-    discardDraft(user.email);
+    await discardDraft(user.email);
     redirect("/admin/content?discarded=1");
   }
   if (errors.length) {
@@ -107,7 +107,7 @@ export async function saveSettingsAction(form: FormData): Promise<void> {
     values[field.key] = text(form, field.key);
   }
 
-  const result = saveSettings(values, user.email);
+  const result = await saveSettings(values, user.email);
   if (result.invalid) redirect(`/admin/settings/status/invalid-${result.invalid}`);
 
   // Contact details also live in the visual editor's copy store, where an older
@@ -122,10 +122,10 @@ export async function saveSettingsAction(form: FormData): Promise<void> {
   }
   const keys = Object.keys(lines);
   if (keys.length) {
-    saveDraft(lines, user.email);
-    publishDraft(user.email, keys);
+    await saveDraft(lines, user.email);
+    await publishDraft(user.email, keys);
   }
-  if (cleared.length) removeLines(cleared);
+  if (cleared.length) await removeLines(cleared);
 
   // Extra numbers and addresses post as parallel arrays (label / value), so the
   // desk can add or remove a row in the browser and still save in one form.
@@ -134,10 +134,10 @@ export async function saveSettingsAction(form: FormData): Promise<void> {
     const numbers = form.getAll(`${kind}Value`).map((value) => String(value));
     return numbers.map((value, index) => ({ label: labels[index] ?? "", value }));
   };
-  const stored = getSettings();
+  const stored = await getSettings();
   const contactErrors = [
-    ...saveExtraContacts("phone", extras("phone"), values.phone ?? stored.phone, user.email),
-    ...saveExtraContacts("email", extras("email"), values.email ?? stored.email, user.email),
+    ...(await saveExtraContacts("phone", extras("phone"), values.phone ?? stored.phone, user.email)),
+    ...(await saveExtraContacts("email", extras("email"), values.email ?? stored.email, user.email)),
   ];
   if (contactErrors.length) redirect("/admin/settings/status/invalid-extras");
 
@@ -159,7 +159,7 @@ export async function bulkStatusAction(form: FormData): Promise<void> {
     .filter((value) => Number.isInteger(value) && value > 0)
     .slice(0, 200);
   for (const id of ids) {
-    setEnquiryStatus(id, status as EnquiryStatus, user.email);
+    await setEnquiryStatus(id, status as EnquiryStatus, user.email);
   }
   revalidatePath("/admin/enquiries");
   revalidatePath("/admin");
@@ -173,14 +173,14 @@ export async function updateEnquiryAction(form: FormData): Promise<void> {
 
   const status = text(form, "status");
   if ((ENQUIRY_STATUSES as readonly string[]).includes(status)) {
-    setEnquiryStatus(id, status as EnquiryStatus, user.email);
+    await setEnquiryStatus(id, status as EnquiryStatus, user.email);
   }
 
   const priority = text(form, "priority");
   const assignee = text(form, "assignee");
   const followUp = text(form, "followUpAt");
   if (priority || assignee !== "" || followUp !== "") {
-    setEnquiryMeta(
+    await setEnquiryMeta(
       id,
       {
         ...(priority ? { priority } : {}),
@@ -206,7 +206,7 @@ export async function addNoteAction(form: FormData): Promise<void> {
     await setFlash({ kind: "error", text: "Write the note before adding it." });
     redirect(`/admin/enquiries/${id}`);
   }
-  addNote(id, body, user.email);
+  await addNote(id, body, user.email);
   revalidatePath(`/admin/enquiries/${id}`);
   await setFlash({ kind: "ok", text: "Note added to the thread." });
   redirect(`/admin/enquiries/${id}`);
@@ -216,7 +216,7 @@ export async function notifyEnquiryAction(form: FormData): Promise<void> {
   const user = await requireUser();
   const id = num(form, "id");
   if (!id) redirect("/admin/enquiries");
-  const enquiry = getEnquiry(id);
+  const enquiry = await getEnquiry(id);
   if (!enquiry) redirect("/admin/enquiries");
 
   const result = await notifyEnquiry(enquiry, user.email);
@@ -249,13 +249,13 @@ function readMailForm(form: FormData): SaveMailInput {
 
 export async function saveMailAction(form: FormData): Promise<void> {
   const user = await requireUser();
-  const { error } = saveMailSettings(readMailForm(form), user.email);
+  const { error } = await saveMailSettings(readMailForm(form), user.email);
   revalidatePath("/admin/mail");
   if (error) {
     await setFlash({ kind: "error", text: error });
     redirect("/admin/mail");
   }
-  const config = resolveMail();
+  const config = await resolveMail();
   await setFlash({
     kind: "ok",
     text: !config.enabled
@@ -269,7 +269,7 @@ export async function saveMailAction(form: FormData): Promise<void> {
 
 export async function saveMailTemplateAction(form: FormData): Promise<void> {
   const user = await requireUser();
-  const { error } = saveMailTemplate(
+  const { error } = await saveMailTemplate(
     {
       subject: text(form, "subject"),
       intro: text(form, "intro"),
@@ -291,7 +291,7 @@ export async function sendTestMailAction(form: FormData): Promise<void> {
   // The test button posts the settings form, so what was just typed is saved first:
   // a typed app password can never be ignored by the test that follows it.
   if (form.has("provider")) {
-    const { error } = saveMailSettings(readMailForm(form), user.email);
+    const { error } = await saveMailSettings(readMailForm(form), user.email);
     if (error) {
       await setFlash({ kind: "error", text: error });
       redirect("/admin/mail");
@@ -327,7 +327,7 @@ export async function createFolderAction(form: FormData): Promise<void> {
     await setFlash({ kind: "error", text: "Give the folder a name first." });
     redirect(filesUrl(parent));
   }
-  const id = createFolder(name, parent, user.email);
+  const id = await createFolder(name, parent, user.email);
   revalidatePath("/admin/files");
   await setFlash({ kind: "ok", text: `Folder “${name.trim()}” created. Add a description, then upload files.` });
   redirect(filesUrl(id));
@@ -337,7 +337,7 @@ export async function updateFolderAction(form: FormData): Promise<void> {
   const user = await requireUser();
   const id = num(form, "id");
   if (!id) redirect("/admin/files");
-  updateFolder(
+  await updateFolder(
     id,
     {
       name: text(form, "name"),
@@ -359,7 +359,7 @@ export async function deleteFolderAction(form: FormData): Promise<void> {
   const id = num(form, "id");
   const parent = num(form, "parentId") || null;
   if (!id) redirect("/admin/files");
-  deleteFolder(id, user.email);
+  await deleteFolder(id, user.email);
   revalidatePath("/admin/files");
   revalidatePath("/samples");
   await setFlash({ kind: "ok", text: "Folder and its files deleted." });
@@ -371,7 +371,7 @@ export async function updateMediaAction(form: FormData): Promise<void> {
   const id = num(form, "id");
   const folder = num(form, "folder") || null;
   if (!id) redirect("/admin/files");
-  updateMedia(
+  await updateMedia(
     id,
     {
       name: text(form, "name"),
@@ -396,7 +396,7 @@ export async function deleteMediaAction(form: FormData): Promise<void> {
   const id = num(form, "id");
   const folder = num(form, "folder") || null;
   if (!id) redirect("/admin/files");
-  deleteMedia(id, user.email);
+  await deleteMedia(id, user.email);
   revalidatePath("/admin/files");
   revalidatePath("/samples");
   await setFlash({ kind: "ok", text: "File removed." });
@@ -408,7 +408,7 @@ export async function setCoverAction(form: FormData): Promise<void> {
   const folderId = num(form, "folderId");
   const path = text(form, "path");
   if (!folderId) redirect("/admin/files");
-  setFolderCover(folderId, path, user.email);
+  await setFolderCover(folderId, path, user.email);
   revalidatePath("/admin/files");
   revalidatePath("/samples");
   await setFlash({ kind: "ok", text: path ? "Folder cover set." : "Folder cover cleared." });

@@ -14,8 +14,7 @@ export const metadata = { title: "Samples" };
 
 export default async function SamplesAdminPage() {
   const flash = await readFlash();
-  const categories = listCategories();
-  const folders = listFolders();
+  const [categories, folders] = await Promise.all([listCategories(), listFolders()]);
   const totals = libraryTotals(folders);
   const publishedSets = folders.filter((folder) => folder.published).length;
 

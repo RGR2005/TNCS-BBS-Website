@@ -7,7 +7,7 @@ export const metadata = { title: "Colour" };
 
 export default async function ColourScreen({ result }: { result?: ColourResult }) {
   await requireUser();
-  const theme = getTheme();
+  const theme = await getTheme();
 
   return (
     <>

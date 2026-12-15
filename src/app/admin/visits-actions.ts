@@ -9,7 +9,7 @@ import { clearVisits } from "@/lib/visits";
 export async function clearVisitHistory(formData: FormData): Promise<void> {
   const user = await requireUser();
   if (String(formData.get("confirm") ?? "").trim().toUpperCase() !== "DELETE") return;
-  const removed = clearVisits(0);
-  logAudit(user.email, "visits.clear", `${removed} sessions removed`);
+  const removed = await clearVisits(0);
+  await logAudit(user.email, "visits.clear", `${removed} sessions removed`);
   revalidatePath("/admin/visitors");
 }

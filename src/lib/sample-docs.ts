@@ -78,13 +78,13 @@ export type CategoryLibrary = {
  * an unpublished category drops out whole — a switched-off family never leaks
  * onto the site through a published folder.
  */
-export function documentsForCategories(slugs: string[]): CategoryLibrary {
+export async function documentsForCategories(slugs: string[]): Promise<CategoryLibrary> {
   const seen = new Set<string>();
   const groups: CategoryGroup[] = [];
   for (const slug of slugs) {
     if (seen.has(slug)) continue;
     seen.add(slug);
-    const library = documentsForCategory(slug);
+    const library = await documentsForCategory(slug);
     if (!library.category?.published) continue;
     groups.push({ category: library.category, sets: library.sets, docs: library.docs });
   }
@@ -95,14 +95,15 @@ export function documentsForCategories(slugs: string[]): CategoryLibrary {
   };
 }
 
-export function documentsForCategory(slug: string): CategoryDocuments {
-  const category = getCategoryBySlug(slug);
+export async function documentsForCategory(slug: string): Promise<CategoryDocuments> {
+  const category = await getCategoryBySlug(slug);
   if (!category) return { category: null, folders: [], sets: [], docs: [] };
-  const folders = publishedFolders(listFolders()).filter(
+  const folders = publishedFolders(await listFolders()).filter(
     (folder) => folder.categoryId === category.id
   );
-  const docs = folders.flatMap((folder) =>
-    listPublishedMedia(folder.id).map((file) => ({
+  const files = await Promise.all(folders.map((folder) => listPublishedMedia(folder.id)));
+  const docs = folders.flatMap((folder, index) =>
+    files[index].map((file) => ({
       ...toSheetItem(file, folder, category.name),
       folderId: folder.id,
       folderSlug: folder.slug,

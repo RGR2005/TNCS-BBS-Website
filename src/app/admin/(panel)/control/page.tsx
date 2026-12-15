@@ -171,11 +171,14 @@ function Tile({ label, value, note, tone = "ink" }: { label: string; value: stri
 
 export default async function ControlPage() {
   await requireSuperAdmin();
-  const control = getControl();
-  const { images: brand } = getBrand();
-  const profile = siteProfile();
-  const users = listUsers();
-  const sessions = listSessions(await currentSessionToken());
+  const token = await currentSessionToken();
+  const [control, { images: brand }, profile, users, sessions] = await Promise.all([
+    getControl(),
+    getBrand(),
+    siteProfile(),
+    listUsers(),
+    listSessions(token),
+  ]);
   const flash = flashText(await readFlash());
   const live = effectiveSiteMode(control);
   const restored = live === "live" && control.site.mode !== "live";

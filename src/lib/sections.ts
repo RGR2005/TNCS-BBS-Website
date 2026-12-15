@@ -39,13 +39,13 @@ export function hideOnValue(raw: string | undefined): HideOn {
   return raw === "phone" || raw === "desktop" ? raw : "";
 }
 
-function allRows(): SectionRow[] {
-  const found = getDb()
+async function allRows(): Promise<SectionRow[]> {
+  const found = (await getDb()
     .prepare(
       `SELECT section_key, label, hidden, hide_on, position
        FROM section_layout ORDER BY section_key`
     )
-    .all() as Array<{
+    .all()) as Array<{
     section_key: string;
     label: string;
     hidden: number;
@@ -61,15 +61,17 @@ function allRows(): SectionRow[] {
   }));
 }
 
-export function readSections(): SectionRow[] {
+export async function readSections(): Promise<SectionRow[]> {
   return allRows();
 }
 
 /** The layout, read once per request. */
-const layout = cache((): SectionRow[] => allRows());
+const layout = cache(async (): Promise<SectionRow[]> => allRows());
 
 /** Sections taken off every device. */
-export const hiddenSections = cache((): SectionRow[] => layout().filter((row) => row.hidden));
+export const hiddenSections = cache(async (): Promise<SectionRow[]> =>
+  (await layout()).filter((row) => row.hidden)
+);
 
 /**
  * The rules that take removed sections off the page. They are rendered in the
@@ -78,8 +80,8 @@ export const hiddenSections = cache((): SectionRow[] => layout().filter((row) =>
  * A block moved in the editor gets `order` on a flex column; a block hidden on
  * one device gets the same display rule inside a media query.
  */
-export function sectionCss(): string {
-  const rows = layout();
+export async function sectionCss(): Promise<string> {
+  const rows = await layout();
   if (!rows.length) return "";
 
   const parts: string[] = [];
@@ -105,8 +107,8 @@ export function sectionCss(): string {
   return parts.join("");
 }
 
-function upsert(key: string, label: string): void {
-  getDb()
+async function upsert(key: string, label: string): Promise<void> {
+  await getDb()
     .prepare(
       `INSERT INTO section_layout (section_key, label, updated_at)
        VALUES (?, ?, ?)
@@ -117,13 +119,13 @@ function upsert(key: string, label: string): void {
     .run(key, label.slice(0, 80), new Date().toISOString());
 }
 
-export function setSectionHidden(
+export async function setSectionHidden(
   key: string,
   label: string,
   hidden: boolean,
   actor: string
-): void {
-  getDb()
+): Promise<void> {
+  await getDb()
     .prepare(
       `INSERT INTO section_layout (section_key, label, hidden, updated_at)
        VALUES (?, ?, ?, ?)
@@ -133,29 +135,29 @@ export function setSectionHidden(
          updated_at = excluded.updated_at`
     )
     .run(key, label.slice(0, 80), hidden ? 1 : 0, new Date().toISOString());
-  logAudit(actor, hidden ? "section.hide" : "section.show", label ? `${key} — ${label}` : key);
+  await logAudit(actor, hidden ? "section.hide" : "section.show", label ? `${key} — ${label}` : key);
 }
 
 /** Show a block on every device, on phones only or on desktop only. */
-export function setSectionHideOn(
+export async function setSectionHideOn(
   key: string,
   label: string,
   hideOn: HideOn,
   actor: string
-): void {
-  upsert(key, label);
-  getDb()
+): Promise<void> {
+  await upsert(key, label);
+  await getDb()
     .prepare("UPDATE section_layout SET hide_on = ?, updated_at = ? WHERE section_key = ?")
     .run(hideOn, new Date().toISOString(), key);
   const where = hideOn === "" ? "every device" : hideOn === "desktop" ? "desktop only" : "phones only";
-  logAudit(actor, "section.device", label ? `${key} — ${label} (${where})` : `${key} (${where})`);
+  await logAudit(actor, "section.device", label ? `${key} — ${label} (${where})` : `${key} (${where})`);
 }
 
 /**
  * Store the page order as a list of keys, top to bottom. Every block on the page
  * arrives in one call, so the positions stay a clean 0..n-1 run.
  */
-export function setSectionOrder(keys: string[], actor: string): number {
+export async function setSectionOrder(keys: string[], actor: string): Promise<number> {
   const clean: string[] = [];
   for (const raw of keys.slice(0, 120)) {
     const key = sectionKey(raw);
@@ -165,27 +167,27 @@ export function setSectionOrder(keys: string[], actor: string): number {
 
   const at = new Date().toISOString();
   const db = getDb();
-  clean.forEach((key, index) => {
-    upsert(key, "");
-    db.prepare("UPDATE section_layout SET position = ?, updated_at = ? WHERE section_key = ?").run(
-      index,
-      at,
-      key
-    );
-  });
-  logAudit(actor, "section.order", `${clean.length} block${clean.length === 1 ? "" : "s"} reordered`);
+  const place = db.prepare("UPDATE section_layout SET position = ?, updated_at = ? WHERE section_key = ?");
+  for (const [index, key] of clean.entries()) {
+    await upsert(key, "");
+    await place.run(index, at, key);
+  }
+  await logAudit(actor, "section.order", `${clean.length} block${clean.length === 1 ? "" : "s"} reordered`);
   return clean.length;
 }
 
-export function showEverySection(actor: string): number {
+export async function showEverySection(actor: string): Promise<number> {
   const db = getDb();
-  const row = db
+  const row = (await db
     .prepare("SELECT COUNT(*) AS n FROM section_layout WHERE hidden = 1 OR hide_on <> ''")
-    .get() as { n: number };
-  if (!row.n) return 0;
-  db.prepare(
-    "UPDATE section_layout SET hidden = 0, hide_on = '', updated_at = ? WHERE hidden = 1 OR hide_on <> ''"
-  ).run(new Date().toISOString());
-  logAudit(actor, "section.show-all", `${row.n} section${row.n === 1 ? "" : "s"}`);
-  return row.n;
+    .get()) as { n: number };
+  const count = Number(row.n);
+  if (!count) return 0;
+  await db
+    .prepare(
+      "UPDATE section_layout SET hidden = 0, hide_on = '', updated_at = ? WHERE hidden = 1 OR hide_on <> ''"
+    )
+    .run(new Date().toISOString());
+  await logAudit(actor, "section.show-all", `${count} section${count === 1 ? "" : "s"}`);
+  return count;
 }

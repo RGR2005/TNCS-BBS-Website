@@ -31,7 +31,7 @@ const seed = [
 ];
 
 for (const record of seed) {
-  saveQuote(record);
+  await saveQuote(record);
 }
 
-console.log(`Seeded ${listQuotes(200).length} quote requests.`);
+console.log(`Seeded ${(await listQuotes(200)).length} quote requests.`);

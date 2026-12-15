@@ -2,6 +2,10 @@ node_modules/
 .next/
 out/
 .export-stash/
+.netlify/
+# Copied in only while `npm run export` builds the Cloudflare copy; on Netlify
+# it would redirect /admin away.
+public/_redirects
 .env*.local
 *.tsbuildinfo
 .mlai/

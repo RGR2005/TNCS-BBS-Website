@@ -5,6 +5,6 @@ import { robotsRules } from "@/lib/seo-routes";
 
 export const dynamic = "force-static";
 
-export default function robots(): MetadataRoute.Robots {
+export default async function robots(): Promise<MetadataRoute.Robots> {
   return robotsRules();
 }

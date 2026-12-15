@@ -30,9 +30,9 @@ export const metadata: Metadata = {
   alternates: { canonical: "/samples" },
 };
 
-function coverFor(folder: Folder): string {
+function coverFor(folder: Folder, files: MediaFile[]): string {
   if (folder.coverPath) return sampleImageUrl(["cover", folder.id, "preview"]);
-  const first = listPublishedMedia(folder.id).find((file) => isImage(file.mime) || file.previewPath);
+  const first = files.find((file) => isImage(file.mime) || file.previewPath);
   return first ? sampleImageUrl([first.id, "preview"]) : "";
 }
 
@@ -63,16 +63,20 @@ export default async function SamplesPage({
   searchParams: Promise<{ edit?: string; cat?: string }>;
 }) {
   await perRequest();
-  if (!getControl().features.samples) notFound();
+  const control = await getControl();
+  if (!control.features.samples) notFound();
   // The static export has no query string at build time; it opens on "all".
   const query: { edit?: string; cat?: string } = STATIC_EXPORT ? {} : await searchParams;
   const c = await getEditContent(query.edit);
 
-  const folders = listFolders();
+  const [folders, allCategories] = await Promise.all([listFolders(), listCategories()]);
   const visible = publishedFolders(folders);
   const totals = libraryTotals(folders);
-  const categories = listCategories().filter((category) => category.published);
+  const categories = allCategories.filter((category) => category.published);
   const categoryOf = new Map(categories.map((category) => [category.id, category]));
+  const filesOf = new Map(
+    await Promise.all(visible.map(async (folder) => [folder.id, await listPublishedMedia(folder.id)] as const))
+  );
 
   const libraryCategories: LibraryCategory[] = categories.map((category) => ({
     id: category.id,
@@ -86,19 +90,19 @@ export default async function SamplesPage({
     slug: folder.slug,
     name: folder.name,
     description: folder.description,
-    cover: coverFor(folder),
+    cover: coverFor(folder, filesOf.get(folder.id) ?? []),
     files: totals.get(folder.id)?.files ?? folder.fileCount,
     categoryId: categoryOf.has(folder.categoryId) ? folder.categoryId : 0,
   }));
 
   const docs: SampleDoc[] = visible.flatMap((folder) => {
     const category = categoryOf.get(folder.categoryId);
-    return listPublishedMedia(folder.id).map((file) =>
+    return (filesOf.get(folder.id) ?? []).map((file) =>
       docFor(file, folder, category?.name ?? "Sample set", category?.id ?? 0),
     );
   });
 
-  if (!getControl().features.samples) {
+  if (!control.features.samples) {
     return (
       <section className="shell py-16 md:py-24">
         <div className="max-w-2xl border border-line bg-surface p-8 md:p-10">

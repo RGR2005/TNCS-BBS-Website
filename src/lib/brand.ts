@@ -1,7 +1,6 @@
 import { cache } from "react";
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
 import { getDb, logAudit } from "@/lib/db";
+import { saveFile } from "@/lib/storage";
 import {
   BRAND_MIME,
   BRAND_SLOTS,
@@ -52,23 +51,23 @@ function slots(value: string): BrandSlot {
 
 function toAsset(row: Row): BrandAsset {
   return {
-    id: row.id,
+    id: Number(row.id),
     slot: slots(row.slot),
     name: row.name,
     path: row.path,
     mime: row.mime,
-    bytes: row.bytes,
+    bytes: Number(row.bytes),
     note: row.note,
-    visible: row.visible === 1,
-    sortOrder: row.sort_order,
+    visible: Number(row.visible) === 1,
+    sortOrder: Number(row.sort_order),
     createdAt: row.created_at,
   };
 }
 
-export function listBrandAssets(): BrandAsset[] {
-  const rows = getDb()
+export async function listBrandAssets(): Promise<BrandAsset[]> {
+  const rows = (await getDb()
     .prepare("SELECT * FROM brand_assets ORDER BY sort_order ASC, id DESC")
-    .all() as unknown as Row[];
+    .all()) as Row[];
   return rows.map(toAsset);
 }
 
@@ -76,8 +75,8 @@ export function listBrandAssets(): BrandAsset[] {
  * What the public site should draw. A visible upload wins over the shipped file
  * per slot, and the owner's copper lockup is the default for every slot.
  */
-export const getBrand = cache((): { images: BrandImages; assets: BrandAsset[] } => {
-  const assets = listBrandAssets();
+export const getBrand = cache(async (): Promise<{ images: BrandImages; assets: BrandAsset[] }> => {
+  const assets = await listBrandAssets();
   const images: BrandImages = { ...DEFAULT_BRAND };
   for (const slot of BRAND_SLOTS) {
     const active = assets.find((asset) => asset.slot === slot.id && asset.visible);
@@ -107,14 +106,12 @@ export async function saveBrandAsset(input: {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48) || "brand";
-  const relative = `uploads/brand/${stem}-${Date.now().toString(36)}.${ext}`;
-  const target = join(resolve("public"), relative);
-  await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, input.bytes);
+  const path = `/uploads/brand/${stem}-${Date.now().toString(36)}.${ext}`;
+  await saveFile(path, input.bytes);
 
   const now = new Date().toISOString();
   const name = (input.name || input.filename || "Logo").trim().slice(0, 80);
-  const result = getDb()
+  const result = await getDb()
     .prepare(
       `INSERT INTO brand_assets (slot, name, path, mime, bytes, note, visible, sort_order, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`
@@ -122,30 +119,30 @@ export async function saveBrandAsset(input: {
     .run(
       input.slot,
       name,
-      `/${relative}`,
+      path,
       input.mime,
       input.bytes.byteLength,
       input.note.trim().slice(0, 200),
       input.visible ? 1 : 0,
       now
     );
-  logAudit(input.actor, "brand.upload", `${input.slot} ${name}`);
-  const row = getDb()
+  await logAudit(input.actor, "brand.upload", `${input.slot} ${name}`);
+  const row = (await getDb()
     .prepare("SELECT * FROM brand_assets WHERE id = ?")
-    .get(Number(result.lastInsertRowid)) as unknown as Row;
+    .get(Number(result.lastInsertRowid))) as Row;
   return toAsset(row);
 }
 
-export function updateBrandAsset(
+export async function updateBrandAsset(
   id: number,
   patch: { name?: string; note?: string; slot?: BrandSlot; visible?: boolean; sortOrder?: number },
   actor: string
-): void {
-  const current = getDb()
+): Promise<void> {
+  const current = (await getDb()
     .prepare("SELECT * FROM brand_assets WHERE id = ?")
-    .get(id) as unknown as Row | undefined;
+    .get(id)) as Row | undefined;
   if (!current) throw new Error("That brand asset no longer exists.");
-  getDb()
+  await getDb()
     .prepare(
       "UPDATE brand_assets SET name = ?, note = ?, slot = ?, visible = ?, sort_order = ? WHERE id = ?"
     )
@@ -153,18 +150,18 @@ export function updateBrandAsset(
       (patch.name ?? current.name).trim().slice(0, 80) || current.name,
       (patch.note ?? current.note).trim().slice(0, 200),
       patch.slot ?? slots(current.slot),
-      (patch.visible ?? current.visible === 1) ? 1 : 0,
-      patch.sortOrder ?? current.sort_order,
+      (patch.visible ?? Number(current.visible) === 1) ? 1 : 0,
+      patch.sortOrder ?? Number(current.sort_order),
       id
     );
-  logAudit(actor, "brand.update", `${current.name} (#${id})`);
+  await logAudit(actor, "brand.update", `${current.name} (#${id})`);
 }
 
-export function deleteBrandAsset(id: number, actor: string): void {
-  const current = getDb()
+export async function deleteBrandAsset(id: number, actor: string): Promise<void> {
+  const current = (await getDb()
     .prepare("SELECT * FROM brand_assets WHERE id = ?")
-    .get(id) as unknown as Row | undefined;
+    .get(id)) as Row | undefined;
   if (!current) return;
-  getDb().prepare("DELETE FROM brand_assets WHERE id = ?").run(id);
-  logAudit(actor, "brand.delete", `${current.name} (#${id})`);
+  await getDb().prepare("DELETE FROM brand_assets WHERE id = ?").run(id);
+  await logAudit(actor, "brand.delete", `${current.name} (#${id})`);
 }

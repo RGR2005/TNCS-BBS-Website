@@ -8,14 +8,16 @@ import { mediaTotals } from "@/lib/media";
 
 export const metadata = { title: "Overview" };
 
-export default function OverviewPage() {
-  const counts = statusCounts();
-  const latest = listEnquiries({ limit: 6 });
-  const due = overdueFollowUps();
-  const drafts = pendingChanges();
-  const files = mediaTotals();
-  const published = lastPublishedAt();
-  const settings = getSettings();
+export default async function OverviewPage() {
+  const [counts, latest, due, drafts, files, published, settings] = await Promise.all([
+    statusCounts(),
+    listEnquiries({ limit: 6 }),
+    overdueFollowUps(),
+    pendingChanges(),
+    mediaTotals(),
+    lastPublishedAt(),
+    getSettings(),
+  ]);
   const open = counts.new + counts.triage + counts.quoted;
 
   return (

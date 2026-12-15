@@ -29,8 +29,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const record = createEnquiry(draft, "api", "api");
-    const saved = getEnquiry(record.id);
+    const record = await createEnquiry(draft, "api", "api");
+    const saved = await getEnquiry(record.id);
     if (saved) await notifyEnquiry(saved, "api");
     return NextResponse.json(
       { reference: record.reference, id: record.id, createdAt: record.createdAt },
@@ -54,5 +54,5 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const limit = Math.min(Number(url.searchParams.get("limit") ?? 50) || 50, 200);
-  return NextResponse.json({ quotes: listQuotes(limit) });
+  return NextResponse.json({ quotes: await listQuotes(limit) });
 }

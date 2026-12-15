@@ -7,8 +7,8 @@ import { ImageSlider } from "@/components/site/image-slider";
  * through the client carousel. An empty body simply drops that element, so a
  * half-filled section still looks finished on the page.
  */
-export function CustomSections({ page }: { page: string }) {
-  const sections = sectionsForPage(page);
+export async function CustomSections({ page }: { page: string }) {
+  const sections = await sectionsForPage(page);
   if (sections.length === 0) return null;
 
   return (

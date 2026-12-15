@@ -7,8 +7,15 @@ const demo =
   process.env.npm_lifecycle_event === "export" || process.env.DEMO_EXPORT === "1";
 
 const nextConfig: NextConfig = {
-  // Read by src/lib/static-mode.ts; inlined into server and browser code.
-  env: { NEXT_PUBLIC_STATIC_EXPORT: demo ? "1" : "" },
+  // Inlined into the code at build time.
+  // - NEXT_PUBLIC_STATIC_EXPORT: src/lib/static-mode.ts (the static copy).
+  // - BBS_HOST / BBS_SITE_ORIGIN: src/lib/storage.ts. Netlify sets NETLIFY and
+  //   URL while it builds, so the online build stores uploads in Netlify Blobs.
+  env: {
+    NEXT_PUBLIC_STATIC_EXPORT: demo ? "1" : "",
+    BBS_HOST: process.env.NETLIFY ? "netlify" : "",
+    BBS_SITE_ORIGIN: process.env.URL || "",
+  },
   // A second package-lock.json in the parent folder otherwise makes Next pick
   // the wrong project root.
   turbopack: { root: process.cwd() },

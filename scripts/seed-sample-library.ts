@@ -69,12 +69,12 @@ const FILES = [
 const db = getDb();
 const now = new Date().toISOString();
 
-let folder = db.prepare("SELECT id FROM folders WHERE slug = ?").get(FOLDER_SLUG) as
+let folder = (await db.prepare("SELECT id FROM folders WHERE slug = ?").get(FOLDER_SLUG)) as
   | { id: number }
   | undefined;
 
 if (!folder) {
-  const created = db
+  const created = await db
     .prepare(
       `INSERT INTO folders (name, parent_id, slug, description, cover_path, sort_order, published, created_at)
        VALUES (?, NULL, ?, ?, ?, 0, 1, ?)`
@@ -98,13 +98,13 @@ const insert = db.prepare(
    VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 1, ?)`
 );
 
-FILES.forEach((file, index) => {
-  const existing = db.prepare("SELECT id FROM media WHERE path = ?").get(file.path) as
+for (const [index, file] of FILES.entries()) {
+  const existing = (await db.prepare("SELECT id FROM media WHERE path = ?").get(file.path)) as
     | { id: number }
     | undefined;
-  if (existing) return;
+  if (existing) continue;
   const bytes = statSync(join("public", file.path.replace(/^\//, ""))).size;
-  insert.run(
+  await insert.run(
     folder!.id,
     file.name,
     file.path,
@@ -118,7 +118,7 @@ FILES.forEach((file, index) => {
     now
   );
   console.log(`Added ${file.path}`);
-});
+}
 
-logAudit("seed", "files.seed", "scripts/seed-sample-library.ts");
+await logAudit("seed", "files.seed", "scripts/seed-sample-library.ts");
 console.log("Sample library ready at /samples.");

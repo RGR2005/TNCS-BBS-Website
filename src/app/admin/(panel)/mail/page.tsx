@@ -59,11 +59,16 @@ function deliveryState(enquiry: Enquiry): { label: string; tone: string } {
 export default async function MailPage() {
   await requireUser();
   const flash = await readFlash();
-  const mail = getMailSettings();
-  const config = resolveMail();
-  const test = readTestResult();
-  const site = getSettings();
-  const recent = listEnquiries({ limit: 40 })
+  const [mail, config, test, site, enquiries, template, brand] = await Promise.all([
+    getMailSettings(),
+    resolveMail(),
+    readTestResult(),
+    getSettings(),
+    listEnquiries({ limit: 40 }),
+    getMailTemplate(),
+    templateBrand(),
+  ]);
+  const recent = enquiries
     .filter((enquiry) => enquiry.notifiedAt || enquiry.notifyError)
     .slice(0, 8);
 
@@ -74,9 +79,7 @@ export default async function MailPage() {
         ? `From the server environment · ${config.keyHint}`
         : "None yet";
 
-  const template = getMailTemplate();
-  const brand = templateBrand();
-  const latest = listEnquiries({ limit: 1 })[0];
+  const latest = enquiries[0];
   const sample: TemplateEnquiry = latest
     ? templateEnquiry(latest)
     : {
